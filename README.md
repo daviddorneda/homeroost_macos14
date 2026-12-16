@@ -1,8 +1,10 @@
-<img src="docs/assets/logo.png" width="128" height="128" alt="HomeRoost logo">
+<p align="center">
+  <img src="docs/assets/logo.png" width="160" height="160" alt="HomeRoost logo">
+</p>
 
-# 🪺 HomeRoost
+<h1 align="center">🪺 HomeRoost</h1>
 
-Use an always-on Mac as your Apple Home hub, with remote access and automations.
+<p align="center">Use an always-on Mac as your Apple Home hub, with remote access and automations.</p>
 
 > [!WARNING]
 > **The hub Mac must have System Integrity Protection (SIP) turned off.** That weakens the security of the whole Mac. Use a spare machine, not your main one. Your iPhone, iPad and other Macs stay unmodified.
@@ -21,13 +23,15 @@ HomeRoost is an early, independent project. It is not affiliated with or endorse
 
 Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owner's name is hidden.
 
-**The Mac mini listed as the home hub**
+<p align="center">
+  <strong>The Mac mini listed as the home hub</strong><br><br>
+  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists a Mac mini with the status Software Update Required.">
+</p>
 
-<img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists a Mac mini with the status Software Update Required.">
-
-**The Automation tab**
-
-<img src="docs/screenshots/automation-tab.png" width="560" alt="The Home app on a Mac with the Automation tab open">
+<p align="center">
+  <strong>The Automation tab</strong><br><br>
+  <img src="docs/screenshots/automation-tab.png" width="560" alt="The Home app on a Mac with the Automation tab open">
+</p>
 
 ## 🧪 Tested on
 
