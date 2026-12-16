@@ -4,7 +4,7 @@
 
 <h1 align="center">🪺 HomeRoost</h1>
 
-<p align="center">Use an always-on Mac as your Apple Home hub, with remote access and automations.</p>
+<p align="center">Use an always-on Mac as your Apple Home hub, with remote access and automations.<br>Apple normally requires an Apple TV or HomePod for this.</p>
 
 > [!WARNING]
 > **The hub Mac must have System Integrity Protection (SIP) turned off.** That weakens the security of the whole Mac. Use a spare machine, not your main one. Your iPhone, iPad and other Macs stay unmodified.
