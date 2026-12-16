@@ -1,0 +1,46 @@
+# Uninstall / Delete Guide
+
+## Clean Rollback to Stock Apple `homed`
+
+Run `uninstall.sh` on the target Mac:
+
+```bash
+./scripts/uninstall.sh
+```
+
+What it does:
+1. Unloads and deletes `~/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist` (if `--persist` was installed).
+2. Unloads `/Library/Application Support/homeroost/com.apple.homed.plist`.
+3. Bootstraps and kickstarts stock `/System/Library/LaunchAgents/com.apple.homed.plist`.
+4. Deletes `/Library/Apple/usr/lib/libhomeroost.dylib` and `/Library/Application Support/homeroost/`.
+
+Verify stock state:
+
+```bash
+launchctl print "gui/$(id -u)/com.apple.homed" | grep -E "path =|state =|pid =|DYLD_INSERT_LIBRARIES"
+```
+
+Expected: `path = /System/Library/LaunchAgents/com.apple.homed.plist`, `state = running`, and no `DYLD_INSERT_LIBRARIES`.
+
+---
+
+## Remove Local Staging & Backup Folders (Optional)
+
+If you want to remove all staged files and local backups after uninstalling:
+
+```bash
+rm -rf ~/homeroost-deploy ~/homeroost-backups
+```
+
+---
+
+## Temporary Disable Without Deleting
+
+If you only want to pause the shim temporarily without deleting files:
+
+```bash
+touch /tmp/homeroost.disable
+launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
+```
+
+Remove `/tmp/homeroost.disable` and kickstart `com.apple.homed` again to re-enable.

@@ -1,0 +1,31 @@
+name: ✅ It works on my Mac
+description: Report a Mac and macOS version that works.
+title: "[Works] "
+labels: [works]
+body:
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      description: For example, Mac mini M2, macOS 15.8.1.
+    validations:
+      required: true
+  - type: textarea
+    id: tested
+    attributes:
+      label: What you tested
+      description: For example remote control, automations, a reboot.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I read CONTRIBUTING.md and searched existing issues.
+          required: true
+        - label: I checked this myself and removed private data.
+          required: true
+        - label: I will add one follow-up comment with the original message, details and links.
+          required: true
+        - label: An AI tool wrote a large part of this. (Tick only if true. It is allowed.)

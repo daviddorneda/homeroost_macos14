@@ -1,0 +1,6 @@
+HomeRoost
+Copyright 2026 Anh Pham
+
+HomeRoost is an independent macOS implementation of an idea first shown by
+"HomeKit Remote Hub Enabler" (net.limneos.homekithub), an iOS tweak by
+Elias Limneos. This repository contains none of that package's files.

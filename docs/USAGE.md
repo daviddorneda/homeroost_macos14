@@ -1,0 +1,43 @@
+# Usage Guide
+
+## How It Works Day-to-Day
+
+Once installed on your always-on Mac (e.g., Mac mini):
+1. `com.apple.homed` loads `libhomeroost.dylib` via `DYLD_INSERT_LIBRARIES`.
+2. For any **hubless home you own** (`orig.count == 0` in `HMDDefaultResidentDeviceManagerRoarBackingStore`), the shim registers the Mac as a local `HMDResidentDevice`, elects it **Primary Resident** (`Resident Selection v3`), and publishes presence to Apple StatusKit.
+3. Homes that **already have an official Apple TV or HomePod** are left untouched by default.
+4. Your unmodified, SIP-on iPhone, iPad, and MacBook Air on the same or **different Wi-Fi / cellular networks** automatically discover the Mac as the home hub, unlocking:
+   - Remote accessory control & live states
+   - The **Automation** tab in Apple Home
+
+---
+
+## Checking Status
+
+```bash
+./scripts/status.sh
+```
+
+---
+
+## Runtime Environment Flags
+
+To customize behavior, edit `EnvironmentVariables` in `/Library/Application Support/homeroost/com.apple.homed.plist` and restart `homed`:
+
+```bash
+launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
+```
+
+| Variable / Setting | Default | Effect |
+|---|---|---|
+| `HOMEROOST_ALL_HOMES=1` | unset (`0`) | Also inject the Mac into homes that already have an Apple TV / HomePod (acts as Standby hub, ranking last in `productTypePreferenceList`). |
+| `HOMEROOST_DISABLE_MATTER=1` | unset (`0`) | Leave `supportsNativeMatter` at macOS stock `NO` while keeping all other hub capabilities enabled. |
+| `HOMEROOST_DISABLE=1` | unset (`0`) | Disable all hooks at `homed` startup without uninstalling files. |
+| `/tmp/homeroost.disable` | absent | File-based kill-switch: if present, skips all hooks on next `homed` launch (no `sudo` required). |
+| `defaults write com.apple.homed HomeRoostDisabled -bool YES` | `NO` | Per-user defaults kill-switch for `residentEnabledState` / `isResidentEnabled` / `findResidents`. |
+
+---
+
+## Refreshing Apple Home After Install
+
+If Apple Home was already open on your iPhone or MacBook before `homed` elected itself, force-quit and reopen Apple Home (or switch between homes once) to refresh the cached hub state and reveal the **Automation** tab.

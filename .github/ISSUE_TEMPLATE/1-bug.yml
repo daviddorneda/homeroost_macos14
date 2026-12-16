@@ -1,0 +1,45 @@
+name: 🐛 Something is broken
+description: It does not install, start or behave as expected.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      description: For example, Mac mini M2, macOS 15.8.1.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: A few sentences in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: Numbered steps.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Status output
+      description: The lines that matter from ./scripts/status.sh, with private data removed.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I read CONTRIBUTING.md and searched existing issues.
+          required: true
+        - label: I checked this myself and removed private data.
+          required: true
+        - label: I will add one follow-up comment with the original message, details and links.
+          required: true
+        - label: An AI tool wrote a large part of this. (Tick only if true. It is allowed.)

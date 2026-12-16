@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="HomeRoost logo: a bird on a perch, with a small house in its wing">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A3D45"/>
+      <stop offset="1" stop-color="#0C1E24"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset=".35" stop-color="#FFB84D" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#FFB84D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(-94.8 -94.8) scale(0.6285)">
+    <path fill="url(#night)" d="M650 310H1281C1520 310 1621 411 1621 650V1281C1621 1520 1520 1621 1281 1621H650C411 1621 310 1520 310 1281V650C310 411 411 310 650 310Z"/>
+    <path fill="none" stroke="#8FB3A5" stroke-width="43" stroke-linecap="round" d="M637 1371Q945 1281 1252 1371"/>
+    <path fill="#F4EBDD" d="M536 727C548 711 578 698 612 690C642 606 709 558 793 558C879 558 945 612 976 692C992 735 998 769 1045 795C1160 858 1237 959 1330 1068C1338 1079 1336 1092 1325 1098C1252 1131 1177 1148 1092 1150V990L1111 1005C1120 1012 1131 1010 1136 1002C1141 994 1140 985 1132 979L977 859Q965 850 953 859L800 979C792 985 791 994 796 1002C801 1010 812 1012 821 1005L840 990V1075C840 1142 936 1183 1070 1183C1156 1183 1234 1166 1306 1139L1466 1243C1480 1252 1482 1264 1470 1273C1452 1286 1430 1291 1407 1291C1352 1291 1290 1262 1232 1240Q1216 1234 1200 1242C1124 1286 1045 1310 958 1310C760 1310 608 1170 608 985C608 905 631 880 631 835C631 812 624 790 612 771C592 760 566 752 542 743C533 740 531 734 536 727Z"/>
+    <circle cx="966" cy="1030" r="84" fill="url(#glow)"/>
+    <rect x="927" y="991" width="78" height="78" rx="10" fill="#FFB84D"/>
+  </g>
+</svg>

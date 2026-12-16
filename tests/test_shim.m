@@ -1,0 +1,238 @@
+// test_shim.m — Baseline, injected, and edge-case verification for libhomeroost.dylib on macOS 15.8.x
+//
+// CLI flags:
+//   --load-via-bundle   Load HomeKitDaemon.framework via NSBundle instead of dlopen()
+//   --expect-baseline   Force expected state to baseline (0) even if dylib is inserted
+
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#import <dlfcn.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import <string.h>
+
+static BOOL call_bool(id obj, const char *selName) {
+    SEL sel = sel_registerName(selName);
+    return ((BOOL (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static NSInteger call_long(id obj, const char *selName) {
+    SEL sel = sel_registerName(selName);
+    return ((NSInteger (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static id call_id(id obj, const char *selName) {
+    SEL sel = sel_registerName(selName);
+    return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static int gFailures = 0;
+
+static void check_bool(const char *label, BOOL actual, BOOL expected) {
+    if (actual != expected) {
+        fprintf(stderr, "FAIL: %s -> got %d, expected %d\n", label, actual, expected);
+        gFailures++;
+    } else {
+        printf("PASS: %s -> %d\n", label, actual);
+    }
+}
+
+static void check_long(const char *label, NSInteger actual, NSInteger expected) {
+    if (actual != expected) {
+        fprintf(stderr, "FAIL: %s -> got %ld, expected %ld\n", label, (long)actual, (long)expected);
+        gFailures++;
+    } else {
+        printf("PASS: %s -> %ld\n", label, (long)actual);
+    }
+}
+
+static void check_hook_binding(const char *clsName, const char *selName, BOOL expectHooked) {
+    Class cls = objc_getClass(clsName);
+    if (!cls) {
+        printf("SKIP: %s not present on this OS\n", clsName);
+        return;
+    }
+    SEL sel = sel_registerName(selName);
+    IMP imp = class_getMethodImplementation(cls, sel);
+    Dl_info info;
+    memset(&info, 0, sizeof(info));
+    BOOL inShim = (imp != NULL && dladdr((const void *)imp, &info) != 0 &&
+                   info.dli_fname != NULL && strstr(info.dli_fname, "libhomeroost") != NULL);
+    char label[160];
+    snprintf(label, sizeof(label), "dladdr(%s.%s in libhomeroost)", clsName, selName);
+    check_bool(label, inShim, expectHooked);
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        BOOL loadViaBundle = NO;
+        BOOL forceBaseline = NO;
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "--load-via-bundle") == 0) {
+                loadViaBundle = YES;
+            } else if (strcmp(argv[i], "--expect-baseline") == 0) {
+                forceBaseline = YES;
+            }
+        }
+
+        const char *testMode = getenv("HOMEROOST_TEST_MODE");
+        const char *disableEnv = getenv("HOMEROOST_DISABLE");
+        const char *disableMatterEnv = getenv("HOMEROOST_DISABLE_MATTER");
+
+        BOOL isDisabled = (disableEnv && strcmp(disableEnv, "1") == 0);
+        BOOL isMatterDisabled = (disableMatterEnv && strcmp(disableMatterEnv, "1") == 0);
+        BOOL expectInjected = (!forceBaseline && !isDisabled && testMode && strcmp(testMode, "1") == 0);
+
+        printf("=== homeroost macOS shim test (expect=%s, loader=%s, disable=%d, disableMatter=%d) ===\n",
+               expectInjected ? "INJECTED" : "BASELINE",
+               loadViaBundle ? "NSBundle" : "dlopen",
+               isDisabled,
+               isMatterDisabled);
+
+        // Edge case 4: exercise either dlopen() or NSBundle load path
+        if (loadViaBundle) {
+            NSBundle *hmfBundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/HMFoundation.framework"];
+            NSBundle *hkdBundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/HomeKitDaemon.framework"];
+            if (![hmfBundle load] || ![hkdBundle load]) {
+                fprintf(stderr, "FAIL: NSBundle load failed\n");
+                return 2;
+            }
+        } else {
+            void *h1 = dlopen("/System/Library/PrivateFrameworks/HMFoundation.framework/HMFoundation", RTLD_NOW);
+            void *h2 = dlopen("/System/Library/PrivateFrameworks/HomeKitDaemon.framework/HomeKitDaemon", RTLD_NOW);
+            if (!h1 || !h2) {
+                fprintf(stderr, "FAIL: dlopen failed: %s\n", dlerror());
+                return 2;
+            }
+        }
+
+        Class capsCls = objc_getClass("HMDDeviceCapabilities");
+        if (!capsCls) {
+            fprintf(stderr, "FAIL: HMDDeviceCapabilities not found\n");
+            return 2;
+        }
+
+        // Edge case 5a: concurrent multi-threaded singleton access & idempotency
+        void *ptrs[8] = {0};
+        BOOL capsRes[8] = {0};
+        void **ptrsPtr = ptrs;
+        BOOL *capsResPtr = capsRes;
+        dispatch_apply(8, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t idx) {
+            id c = call_id(capsCls, "deviceCapabilities");
+            ptrsPtr[idx] = (__bridge void *)c;
+            capsResPtr[idx] = call_bool(c, "isResidentCapable");
+        });
+        BOOL allSamePtr = (ptrs[0] != NULL);
+        BOOL allSameRes = YES;
+        for (size_t i = 0; i < 8; i++) {
+            if (ptrs[i] != ptrs[0]) allSamePtr = NO;
+            if (capsRes[i] != expectInjected) allSameRes = NO;
+        }
+        check_bool("concurrent.deviceCapabilities.sameSingletonPtr", allSamePtr, YES);
+        check_bool("concurrent.deviceCapabilities.consistentResult", allSameRes, YES);
+
+        id localCaps = call_id(capsCls, "deviceCapabilities");
+        if (!localCaps) {
+            fprintf(stderr, "FAIL: +[HMDDeviceCapabilities deviceCapabilities] returned nil\n");
+            return 2;
+        }
+
+        // Core local HMDDeviceCapabilities checks
+        check_bool("local.isResidentCapable", call_bool(localCaps, "isResidentCapable"), expectInjected);
+        check_bool("local.isRemoteGatewayCapable", call_bool(localCaps, "isRemoteGatewayCapable"), expectInjected);
+        check_bool("local.supportsHomeHub", call_bool(localCaps, "supportsHomeHub"), expectInjected);
+        check_bool("local.supportsResidentSelection", call_bool(localCaps, "supportsResidentSelection"), expectInjected);
+        check_bool("local.supportsResidentActionSetStateEvaluation", call_bool(localCaps, "supportsResidentActionSetStateEvaluation"), expectInjected);
+        check_bool("local.supportsResidentFirstAccessoryCommunication", call_bool(localCaps, "supportsResidentFirstAccessoryCommunication"), expectInjected);
+        check_bool("local.supportsResidentFirmwareUpdate", call_bool(localCaps, "supportsResidentFirmwareUpdate"), expectInjected);
+        check_bool("local.supportsEventLog", call_bool(localCaps, "supportsEventLog"), expectInjected);
+        check_bool("local.supportsWakeOnLAN", call_bool(localCaps, "supportsWakeOnLAN"), expectInjected);
+
+        // Edge case 2: Matter opt-out gate (HOMEROOST_DISABLE_MATTER=1)
+        BOOL expectMatter = expectInjected && !isMatterDisabled;
+        check_bool("local.supportsNativeMatter", call_bool(localCaps, "supportsNativeMatter"), expectMatter);
+
+        // Verify backing _objectModel (used for CloudKit/IDS serialization)
+        Ivar modelIvar = class_getInstanceVariable([localCaps class], "_objectModel");
+        id model = modelIvar ? object_getIvar(localCaps, modelIvar) : nil;
+        if (!model) {
+            fprintf(stderr, "FAIL: _objectModel ivar nil\n");
+            gFailures++;
+        } else {
+            NSNumber *resNum = [model valueForKey:@"residentCapable"];
+            NSNumber *gwNum = [model valueForKey:@"remoteGatewayCapable"];
+            check_bool("local._objectModel.residentCapable", [resNum boolValue], expectInjected);
+            check_bool("local._objectModel.remoteGatewayCapable", [gwNum boolValue], expectInjected);
+        }
+
+        // Edge case 3: HMFProductInfo must NOT be globally spoofed outside createCurrentResidentCapabilities
+        Class pinfoCls = objc_getClass("HMFProductInfo");
+        id curPinfo = call_id(pinfoCls, "productInfo");
+        check_long("HMFProductInfo.productPlatform (must stay macOS=1)", call_long(curPinfo, "productPlatform"), 1);
+        check_long("HMFProductInfo.productClass (must stay Mac=8)", call_long(curPinfo, "productClass"), 8);
+
+        // Edge case 5b: Remote device isolation (Mac=NO, iPhone=NO, real AppleTV=YES)
+        id ver = call_id(curPinfo, "softwareVersion");
+        struct {
+            const char *name;
+            NSInteger platform;
+            NSInteger pclass;
+            BOOL expectRes;
+            BOOL expectGw;
+        } remoteCases[] = {
+            {"remoteMac", 1, 8, NO, NO},
+            {"remoteiPhone", 2, 1, NO, NO},
+            {"remoteAppleTV", 4, 4, YES, YES},
+        };
+        for (size_t i = 0; i < sizeof(remoteCases) / sizeof(remoteCases[0]); i++) {
+            id rp = ((id (*)(id, SEL, NSInteger, NSInteger, id))objc_msgSend)(
+                call_id(pinfoCls, "alloc"),
+                sel_registerName("initWithPlatform:class:softwareVersion:"),
+                remoteCases[i].platform, remoteCases[i].pclass, ver);
+            id rc = ((id (*)(id, SEL, id))objc_msgSend)(
+                call_id(capsCls, "alloc"),
+                sel_registerName("initWithProductInfo:"),
+                rp);
+            char lbl1[128], lbl2[128];
+            snprintf(lbl1, sizeof(lbl1), "%s.isResidentCapable", remoteCases[i].name);
+            snprintf(lbl2, sizeof(lbl2), "%s.isRemoteGatewayCapable", remoteCases[i].name);
+            check_bool(lbl1, call_bool(rc, "isResidentCapable"), remoteCases[i].expectRes);
+            check_bool(lbl2, call_bool(rc, "isRemoteGatewayCapable"), remoteCases[i].expectGw);
+        }
+
+        // Verify HH2 data sources
+        const char *dsNames[] = {
+            "HMDHomeLocalDeviceCapabilitiesDataSource",
+            "HMDDefaultResidentDeviceManagerRoarV3DataSource",
+            "HMDDefaultResidentDeviceManagerRoarDataSource",
+        };
+        for (size_t i = 0; i < sizeof(dsNames) / sizeof(dsNames[0]); i++) {
+            Class dsCls = objc_getClass(dsNames[i]);
+            if (dsCls) {
+                id ds = call_id(call_id(dsCls, "alloc"), "init");
+                check_bool(dsNames[i], call_bool(ds, "isResidentCapable"), expectInjected);
+            } else {
+                printf("SKIP: %s not present on this OS\n", dsNames[i]);
+            }
+        }
+
+        // Edge case 7: dladdr() verification that HomeManager / RoarV3 / Home hooks are bound cleanly
+        check_hook_binding("HMDHomeManager", "residentEnabledState", expectInjected);
+        check_hook_binding("HMDHomeManager", "isResidentEnabled", expectInjected);
+        check_hook_binding("HMDHomeManager", "createCurrentResidentCapabilities", expectInjected);
+        check_hook_binding("HMDDefaultResidentDeviceManagerRoarBackingStore", "findResidents:outHasResidents:", expectInjected);
+        check_hook_binding("HMDHome", "setHomeHubState:", expectInjected);
+        check_hook_binding("HMDResidentDeviceManagerRoarV3", "_startActingAsResident", expectInjected);
+
+        if (gFailures > 0) {
+            fprintf(stderr, "FAILED: %d assertion(s) failed\n", gFailures);
+            return 1;
+        }
+        printf("ALL PASSED (%s, loader=%s)\n",
+               expectInjected ? "INJECTED" : "BASELINE",
+               loadViaBundle ? "NSBundle" : "dlopen");
+        return 0;
+    }
+}

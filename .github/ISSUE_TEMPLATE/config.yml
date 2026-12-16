@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🩺 Troubleshooting
+    url: https://github.com/phuanh004/homeroost/blob/main/docs/TROUBLESHOOTING.md
+    about: Check here first.
+  - name: 🔒 Security problem
+    url: https://github.com/phuanh004/homeroost/security/advisories/new
+    about: Report it privately.

@@ -1,0 +1,618 @@
+// homeroost.m — macOS 15.8.x HomeKit remote hub capability shim for com.apple.homed
+// Pure Objective-C runtime swizzling (no MobileSubstrate dependency).
+// Scoped to the local HMDDeviceCapabilities singleton so remote non-hub devices stay untouched.
+
+#import <Foundation/Foundation.h>
+#import <dlfcn.h>
+#import <mach-o/dyld.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <os/log.h>
+#import <stdlib.h>
+#import <string.h>
+#import <unistd.h>
+
+#define DYLD_INTERPOSE(_replacement, _replacee)                                 \
+    __attribute__((used)) static struct {                                       \
+        const void *replacement;                                                \
+        const void *replacee;                                                   \
+    } _interpose_##_replacee __attribute__((section("__DATA,__interpose"))) = { \
+        (const void *)(unsigned long)&_replacement,                             \
+        (const void *)(unsigned long)&_replacee                                 \
+    };
+
+static os_log_t gLog = NULL;
+static dispatch_once_t gLogOnce;
+static dispatch_once_t gInstallOnce;
+static dispatch_once_t gMutateLocalCapsOnce;
+static __unsafe_unretained id gLocalCaps = nil;
+static __thread BOOL tInitializingLocalCaps = NO;
+static __thread BOOL tSpoofAppleTVProductInfo = NO;
+static id gSpoofedAppleTVProductInfo = nil;
+static dispatch_once_t gSpoofProductInfoOnce;
+
+static id (*gOrigDeviceCapabilities)(id, SEL) = NULL;
+static id (*gOrigProductInfo)(id, SEL) = NULL;
+static id (*gOrigCreateCurrentResidentCapabilities)(id, SEL) = NULL;
+static void (*gOrigAddCurrentResidentDeviceToHomes)(id, SEL, id) = NULL;
+
+typedef BOOL (*BoolIMP)(id, SEL);
+typedef BOOL (*BundleLoadErrIMP)(id, SEL, NSError *__autoreleasing *);
+typedef NSUInteger (*UIntIMP)(id, SEL);
+typedef NSArray *(*FindResidentsIMP)(id, SEL, id, BOOL *);
+typedef void (*SetHubStateIMP)(id, SEL, NSUInteger);
+typedef void (*VoidIMP)(id, SEL);
+typedef void (*UpdatePrimaryIMP)(id, SEL, id, NSUInteger);
+
+static BoolIMP gOrigIsResidentCapable = NULL;
+static BoolIMP gOrigIsRemoteGatewayCapable = NULL;
+static BoolIMP gOrigSupportsHomeHub = NULL;
+static BoolIMP gOrigSupportsResidentSelection = NULL;
+static BoolIMP gOrigSupportsResidentActionSetStateEvaluation = NULL;
+static BoolIMP gOrigSupportsResidentFirstAccessoryCommunication = NULL;
+static BoolIMP gOrigSupportsResidentFirmwareUpdate = NULL;
+static BoolIMP gOrigSupportsNativeMatter = NULL;
+static BoolIMP gOrigSupportsEventLog = NULL;
+static BoolIMP gOrigSupportsWakeOnLAN = NULL;
+
+static BoolIMP gOrigLocalDSIsResidentCapable = NULL;
+static BoolIMP gOrigRoarV3DSIsResidentCapable = NULL;
+static BoolIMP gOrigRoarDSIsResidentCapable = NULL;
+static BoolIMP gOrigHomeManagerIsResidentCapable = NULL;
+static BoolIMP gOrigHomeManagerIsResidentEnabled = NULL;
+static UIntIMP gOrigHomeManagerResidentEnabledState = NULL;
+
+static BoolIMP gOrigBundleLoad = NULL;
+static BundleLoadErrIMP gOrigBundleLoadAndReturnError = NULL;
+
+static FindResidentsIMP gOrigFindResidents = NULL;
+static SetHubStateIMP gOrigSetHomeHubState = NULL;
+static VoidIMP gOrigStartActingAsResident = NULL;
+static UpdatePrimaryIMP gOrigUpdatePrimaryResident = NULL;
+
+static os_log_t hk_log(void) {
+    dispatch_once(&gLogOnce, ^{
+        gLog = os_log_create("dev.anhpham.homeroost", "shim");
+    });
+    return gLog;
+}
+
+static BOOL hk_is_killswitch_active(void) {
+    const char *envDisable = getenv("HOMEROOST_DISABLE");
+    if (envDisable && strcmp(envDisable, "1") == 0) {
+        return YES;
+    }
+    if (access("/tmp/homeroost.disable", F_OK) == 0) {
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL hk_is_target_process(void) {
+    const char *prog = getprogname();
+    const char *testMode = getenv("HOMEROOST_TEST_MODE");
+    BOOL isTarget = (prog && strcmp(prog, "homed") == 0) || (testMode && strcmp(testMode, "1") == 0);
+    return isTarget && !hk_is_killswitch_active();
+}
+
+static BOOL hk_bool_msg(id obj, const char *selName) {
+    if (!obj) return NO;
+    SEL sel = sel_registerName(selName);
+    if (![obj respondsToSelector:sel]) return NO;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static BOOL hk_is_user_disabled(void) {
+    @try {
+        return [[NSUserDefaults standardUserDefaults] boolForKey:@"HomeRoostDisabled"];
+    } @catch (NSException *ex) {
+        (void)ex;
+        return NO;
+    }
+}
+
+static void hk_mutate_local_caps_model(id caps) {
+    if (!caps) return;
+
+    BOOL beforeRes = hk_bool_msg(caps, "isResidentCapable");
+    BOOL beforeGw = hk_bool_msg(caps, "isRemoteGatewayCapable");
+    BOOL beforeHub = hk_bool_msg(caps, "supportsHomeHub");
+
+    Ivar modelIvar = class_getInstanceVariable([caps class], "_objectModel");
+    id model = modelIvar ? object_getIvar(caps, modelIvar) : nil;
+    if (!model) {
+        os_log_error(hk_log(), "[homeroost] _objectModel ivar missing on local HMDDeviceCapabilities");
+        return;
+    }
+
+    NSDictionary *validProps = nil;
+    Class modelCls = [model class];
+    SEL propsSel = sel_registerName("properties");
+    if ([modelCls respondsToSelector:propsSel]) {
+        @try {
+            validProps = ((id (*)(id, SEL))objc_msgSend)(modelCls, propsSel);
+        } @catch (NSException *ex) {
+            os_log_error(hk_log(), "[homeroost] +[HMDDeviceCapabilitiesModel properties] threw: %{public}@", ex);
+        }
+    }
+
+    NSArray<NSString *> *keys = @[
+        @"residentCapable",
+        @"remoteGatewayCapable",
+        @"supportsHomeHub",
+        @"supportsResidentFirstAccessoryCommunication",
+        @"supportsResidentFirmwareUpdate",
+        @"supportsWakeOnLAN",
+        @"supportsCHIP",
+        @"supportsModernTransport",
+        @"supportsKeyTransferServer",
+        @"supportsKeyTransferClient",
+    ];
+
+    NSMutableArray<NSString *> *applied = [NSMutableArray array];
+    NSMutableArray<NSString *> *skipped = [NSMutableArray array];
+
+    for (NSString *key in keys) {
+        if (validProps && validProps[key] == nil) {
+            [skipped addObject:key];
+            continue;
+        }
+        @try {
+            [model setValue:@YES forKey:key];
+            [applied addObject:key];
+        } @catch (NSException *ex) {
+            [skipped addObject:[NSString stringWithFormat:@"%@(%@)", key, ex.name]];
+        }
+    }
+
+    BOOL afterRes = hk_bool_msg(caps, "isResidentCapable");
+    BOOL afterGw = hk_bool_msg(caps, "isRemoteGatewayCapable");
+    BOOL afterHub = hk_bool_msg(caps, "supportsHomeHub");
+
+    os_log(hk_log(),
+           "[homeroost] local HMDDeviceCapabilities model mutated: applied=[%{public}@] skipped=[%{public}@] "
+           "before(res=%d,gw=%d,hub=%d) -> after(res=%d,gw=%d,hub=%d)",
+           [applied componentsJoinedByString:@","],
+           [skipped componentsJoinedByString:@","],
+           beforeRes, beforeGw, beforeHub,
+           afterRes, afterGw, afterHub);
+}
+
+static id hook_deviceCapabilities(id self, SEL _cmd) {
+    tInitializingLocalCaps = YES;
+    id caps = gOrigDeviceCapabilities(self, _cmd);
+    tInitializingLocalCaps = NO;
+
+    if (caps) {
+        dispatch_once(&gMutateLocalCapsOnce, ^{
+            gLocalCaps = caps;
+            hk_mutate_local_caps_model(caps);
+        });
+    }
+    return caps;
+}
+
+static BOOL hk_is_local_caps(id self) {
+    return (!tInitializingLocalCaps && gLocalCaps != nil && self == gLocalCaps);
+}
+
+#define DEFINE_LOCAL_CAP_HOOK(NAME, ORIG_VAR)                                \
+    static BOOL NAME(id self, SEL _cmd) {                                    \
+        if (hk_is_local_caps(self)) {                                        \
+            return YES;                                                      \
+        }                                                                    \
+        return ORIG_VAR ? ORIG_VAR(self, _cmd) : NO;                         \
+    }
+
+DEFINE_LOCAL_CAP_HOOK(hook_isResidentCapable, gOrigIsResidentCapable)
+DEFINE_LOCAL_CAP_HOOK(hook_isRemoteGatewayCapable, gOrigIsRemoteGatewayCapable)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsHomeHub, gOrigSupportsHomeHub)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsResidentSelection, gOrigSupportsResidentSelection)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsResidentActionSetStateEvaluation, gOrigSupportsResidentActionSetStateEvaluation)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsResidentFirstAccessoryCommunication, gOrigSupportsResidentFirstAccessoryCommunication)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsResidentFirmwareUpdate, gOrigSupportsResidentFirmwareUpdate)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsEventLog, gOrigSupportsEventLog)
+DEFINE_LOCAL_CAP_HOOK(hook_supportsWakeOnLAN, gOrigSupportsWakeOnLAN)
+
+static BOOL hook_supportsNativeMatter(id self, SEL _cmd) {
+    const char *disableMatter = getenv("HOMEROOST_DISABLE_MATTER");
+    if (disableMatter && strcmp(disableMatter, "1") == 0) {
+        return gOrigSupportsNativeMatter ? gOrigSupportsNativeMatter(self, _cmd) : NO;
+    }
+    if (hk_is_local_caps(self)) {
+        return YES;
+    }
+    return gOrigSupportsNativeMatter ? gOrigSupportsNativeMatter(self, _cmd) : NO;
+}
+
+static BOOL hook_localDS_isResidentCapable(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return YES;
+}
+
+static BOOL hook_roarV3DS_isResidentCapable(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return YES;
+}
+
+static BOOL hook_roarDS_isResidentCapable(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return YES;
+}
+
+static BOOL hook_homeManager_isResidentCapable(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return YES;
+}
+
+static BOOL hook_homeManager_isResidentEnabled(id self, SEL _cmd) {
+    BOOL orig = gOrigHomeManagerIsResidentEnabled ? gOrigHomeManagerIsResidentEnabled(self, _cmd) : NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        os_log(hk_log(), "[homeroost] -[HMDHomeManager isResidentEnabled] orig=%d -> forcing YES (unless HomeRoostDisabled)", orig);
+    });
+    if (hk_is_user_disabled()) {
+        return orig;
+    }
+    return YES;
+}
+
+static NSUInteger hook_homeManager_residentEnabledState(id self, SEL _cmd) {
+    NSUInteger orig = gOrigHomeManagerResidentEnabledState ? gOrigHomeManagerResidentEnabledState(self, _cmd) : 0;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        os_log(hk_log(), "[homeroost] -[HMDHomeManager residentEnabledState] orig=%lu -> forcing 2 (unless HomeRoostDisabled)", (unsigned long)orig);
+    });
+    if (hk_is_user_disabled()) {
+        return orig;
+    }
+    return 2;
+}
+
+static id hook_productInfo(id self, SEL _cmd) {
+    if (!tSpoofAppleTVProductInfo) {
+        return gOrigProductInfo ? gOrigProductInfo(self, _cmd) : nil;
+    }
+    dispatch_once(&gSpoofProductInfoOnce, ^{
+        id realInfo = gOrigProductInfo ? gOrigProductInfo(self, _cmd) : nil;
+        id ver = nil;
+        Class swVerCls = objc_getClass("HMFSoftwareVersion");
+        if (swVerCls) {
+            SEL initVerSel = sel_registerName("initWithVersionString:");
+            id allocVer = ((id (*)(id, SEL))objc_msgSend)((id)swVerCls, sel_registerName("alloc"));
+            if (allocVer && [allocVer respondsToSelector:initVerSel]) {
+                ver = ((id (*)(id, SEL, id))objc_msgSend)(allocVer, initVerSel, @"18.5");
+            }
+        }
+        if (!ver && realInfo) {
+            ver = ((id (*)(id, SEL))objc_msgSend)(realInfo, sel_registerName("softwareVersion"));
+        }
+        id allocInfo = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("alloc"));
+        gSpoofedAppleTVProductInfo = ((id (*)(id, SEL, NSInteger, NSInteger, id))objc_msgSend)(
+            allocInfo,
+            sel_registerName("initWithPlatform:class:softwareVersion:"),
+            4, 4, ver);
+        os_log(hk_log(), "[homeroost] built scoped AppleTV HMFProductInfo: %{public}@", gSpoofedAppleTVProductInfo);
+    });
+    return gSpoofedAppleTVProductInfo ? gSpoofedAppleTVProductInfo : (gOrigProductInfo ? gOrigProductInfo(self, _cmd) : nil);
+}
+
+static id hook_homeManager_createCurrentResidentCapabilities(id self, SEL _cmd) {
+    if (hk_is_user_disabled()) {
+        return gOrigCreateCurrentResidentCapabilities ? gOrigCreateCurrentResidentCapabilities(self, _cmd) : nil;
+    }
+    tSpoofAppleTVProductInfo = YES;
+    id caps = gOrigCreateCurrentResidentCapabilities ? gOrigCreateCurrentResidentCapabilities(self, _cmd) : nil;
+    tSpoofAppleTVProductInfo = NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        os_log(hk_log(), "[homeroost] createCurrentResidentCapabilities -> %{public}@", caps);
+    });
+    return caps;
+}
+
+static void hook_homeManager_addCurrentResidentDeviceToHomes(id self, SEL _cmd, id homes) {
+    NSUInteger count = [homes respondsToSelector:@selector(count)] ? [(NSArray *)homes count] : 0;
+    os_log(hk_log(), "[homeroost] -[HMDHomeManager _addCurrentResidentDeviceToHomes:] called with %lu home(s)", (unsigned long)count);
+    if (gOrigAddCurrentResidentDeviceToHomes) {
+        gOrigAddCurrentResidentDeviceToHomes(self, _cmd, homes);
+    }
+}
+
+static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id currentDevice, BOOL *outHasResidents) {
+    NSArray *orig = gOrigFindResidents ? gOrigFindResidents(self, _cmd, currentDevice, outHasResidents) : @[];
+    if (hk_is_user_disabled() || !currentDevice) {
+        return orig;
+    }
+
+    const char *allHomesEnv = getenv("HOMEROOST_ALL_HOMES");
+    BOOL allowAllHomes = (allHomesEnv && strcmp(allHomesEnv, "1") == 0);
+
+    // By default only inject into hubless homes (orig.count == 0) so existing working hubs stay untouched
+    if (orig.count > 0 && !allowAllHomes) {
+        return orig;
+    }
+
+    // Check if currentDevice is already in orig
+    for (id r in orig) {
+        if (hk_bool_msg(r, "isCurrentDevice")) {
+            return orig;
+        }
+    }
+
+    id home = nil;
+    SEL homeSel = sel_registerName("home");
+    if ([self respondsToSelector:homeSel]) {
+        home = ((id (*)(id, SEL))objc_msgSend)(self, homeSel);
+    }
+    if (!home || !hk_bool_msg(home, "isOwnerUser")) {
+        return orig;
+    }
+
+    NSData *rawCapData = nil;
+    @try {
+        SEL hmSel = sel_registerName("homeManager");
+        id hm = [home respondsToSelector:hmSel] ? ((id (*)(id, SEL))objc_msgSend)(home, hmSel) : nil;
+        SEL ccSel = sel_registerName("capabilitiesController");
+        id cc = (hm && [hm respondsToSelector:ccSel]) ? ((id (*)(id, SEL))objc_msgSend)(hm, ccSel) : nil;
+        SEL rcSel = sel_registerName("currentResidentCapabilities");
+        id rc = (cc && [cc respondsToSelector:rcSel]) ? ((id (*)(id, SEL))objc_msgSend)(cc, rcSel) : nil;
+        SEL pbSel = sel_registerName("pbCapabilities");
+        id pb = (rc && [rc respondsToSelector:pbSel]) ? ((id (*)(id, SEL))objc_msgSend)(rc, pbSel) : nil;
+        SEL dataSel = sel_registerName("data");
+        if (pb && [pb respondsToSelector:dataSel]) {
+            rawCapData = ((id (*)(id, SEL))objc_msgSend)(pb, dataSel);
+        }
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] failed reading rawCapabilities: %{public}@", ex);
+    }
+
+    NSString *devName = @"Mac mini";
+    SEL nameSel = sel_registerName("name");
+    if ([currentDevice respondsToSelector:nameSel]) {
+        id n = ((id (*)(id, SEL))objc_msgSend)(currentDevice, nameSel);
+        if ([n isKindOfClass:[NSString class]] && [(NSString *)n length] > 0) {
+            devName = n;
+        }
+    }
+
+    Class rdCls = objc_getClass("HMDResidentDevice");
+    if (!rdCls) {
+        return orig;
+    }
+
+    id res = nil;
+    @try {
+        id allocRD = ((id (*)(id, SEL))objc_msgSend)((id)rdCls, sel_registerName("alloc"));
+        SEL initFullSel = sel_registerName("initWithDevice:home:name:rawCapabilities:messageAddress:deviceIRKData:");
+        if (allocRD && [allocRD respondsToSelector:initFullSel]) {
+            res = ((id (*)(id, SEL, id, id, id, id, id, id))objc_msgSend)(
+                allocRD, initFullSel, currentDevice, home, devName, rawCapData, nil, nil);
+        }
+        if (res) {
+            SEL identSel = sel_registerName("identifier");
+            id existingId = [res respondsToSelector:identSel] ? ((id (*)(id, SEL))objc_msgSend)(res, identSel) : nil;
+            if (!existingId) {
+                SEL deriveSel = sel_registerName("deriveUUIDFromHomeUUID:deviceUUID:");
+                SEL uuidSel = sel_registerName("uuid");
+                id homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
+                id devUUID = [currentDevice respondsToSelector:identSel] ? ((id (*)(id, SEL))objc_msgSend)(currentDevice, identSel) : nil;
+                id derived = nil;
+                if (homeUUID && devUUID && [rdCls respondsToSelector:deriveSel]) {
+                    derived = ((id (*)(id, SEL, id, id))objc_msgSend)((id)rdCls, deriveSel, homeUUID, devUUID);
+                }
+                SEL setIdentSel = sel_registerName("setIdentifier:");
+                if ((derived || devUUID) && [res respondsToSelector:setIdentSel]) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(res, setIdentSel, derived ? derived : devUUID);
+                }
+            }
+            SEL setEnSel = sel_registerName("setEnabled:");
+            if ([res respondsToSelector:setEnSel]) ((void (*)(id, SEL, BOOL))objc_msgSend)(res, setEnSel, YES);
+            SEL setReachSel = sel_registerName("setReachable:");
+            if ([res respondsToSelector:setReachSel]) ((void (*)(id, SEL, BOOL))objc_msgSend)(res, setReachSel, YES);
+            SEL setIdsReachSel = sel_registerName("setReachableByIDS:");
+            if ([res respondsToSelector:setIdsReachSel]) ((void (*)(id, SEL, BOOL))objc_msgSend)(res, setIdsReachSel, YES);
+        }
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] failed synthesizing HMDResidentDevice: %{public}@", ex);
+        return orig;
+    }
+
+    if (!res) {
+        return orig;
+    }
+
+    if (outHasResidents) {
+        *outHasResidents = YES;
+    }
+    SEL setHasAnySel = sel_registerName("setHasAnyResident:");
+    if ([self respondsToSelector:setHasAnySel]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(self, setHasAnySel, YES);
+    }
+
+    os_log(hk_log(),
+           "[homeroost] findResidents injected local HMDResidentDevice (origCount=%lu, isCurrent=%d, enabled=%d, reachable=%d, rawCapBytes=%lu)",
+           (unsigned long)orig.count,
+           hk_bool_msg(res, "isCurrentDevice"),
+           hk_bool_msg(res, "isEnabled"),
+           hk_bool_msg(res, "isReachable"),
+           (unsigned long)(rawCapData ? rawCapData.length : 0));
+
+    NSMutableArray *combined = [NSMutableArray arrayWithArray:orig];
+    [combined addObject:res];
+    return [combined copy];
+}
+
+static void hook_home_setHomeHubState(id self, SEL _cmd, NSUInteger state) {
+    os_log(hk_log(), "[homeroost] -[HMDHome setHomeHubState:%lu] (0=NotAvail, 1=Disconn, 2=Connected)", (unsigned long)state);
+    if (gOrigSetHomeHubState) {
+        gOrigSetHomeHubState(self, _cmd, state);
+    }
+}
+
+static void hook_roarV3_startActingAsResident(id self, SEL _cmd) {
+    os_log(hk_log(), "[homeroost] -[HMDResidentDeviceManagerRoarV3 _startActingAsResident] entered!");
+    if (gOrigStartActingAsResident) {
+        gOrigStartActingAsResident(self, _cmd);
+    }
+}
+
+static void hook_roarV3_updatePrimaryResident(id self, SEL _cmd, id uuid, NSUInteger actions) {
+    os_log(hk_log(), "[homeroost] -[HMDResidentDeviceManagerRoarV3 updatePrimaryResidentWithUUID:%{public}@ actions:%lu]",
+           uuid ? @"<UUID>" : @"nil", (unsigned long)actions);
+    if (gOrigUpdatePrimaryResident) {
+        gOrigUpdatePrimaryResident(self, _cmd, uuid, actions);
+    }
+}
+
+static BOOL hk_swizzle_instance(Class cls, const char *selName, IMP replacement, IMP *outOrig) {
+    if (!cls) return NO;
+    SEL sel = sel_registerName(selName);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) {
+        os_log(hk_log(), "[homeroost] method not found: -[%{public}s %{public}s]", class_getName(cls), selName);
+        return NO;
+    }
+    const char *types = method_getTypeEncoding(m);
+    IMP orig = class_replaceMethod(cls, sel, replacement, types);
+    if (!orig) {
+        orig = method_getImplementation(m);
+    }
+    if (outOrig) *outOrig = orig;
+    return YES;
+}
+
+static BOOL hk_swizzle_class(Class cls, const char *selName, IMP replacement, IMP *outOrig) {
+    if (!cls) return NO;
+    Class meta = object_getClass((id)cls);
+    SEL sel = sel_registerName(selName);
+    Method m = class_getClassMethod(cls, sel);
+    if (!m) {
+        os_log(hk_log(), "[homeroost] method not found: +[%{public}s %{public}s]", class_getName(cls), selName);
+        return NO;
+    }
+    const char *types = method_getTypeEncoding(m);
+    IMP orig = class_replaceMethod(meta, sel, replacement, types);
+    if (!orig) {
+        orig = method_getImplementation(m);
+    }
+    if (outOrig) *outOrig = orig;
+    return YES;
+}
+
+static void hk_install_hooks_if_ready(void) {
+    Class capsCls = objc_getClass("HMDDeviceCapabilities");
+    if (!capsCls) return;
+
+    dispatch_once(&gInstallOnce, ^{
+        int hooked = 0;
+
+        if (hk_swizzle_class(capsCls, "deviceCapabilities", (IMP)hook_deviceCapabilities, (IMP *)&gOrigDeviceCapabilities)) hooked++;
+        if (hk_swizzle_instance(capsCls, "isResidentCapable", (IMP)hook_isResidentCapable, (IMP *)&gOrigIsResidentCapable)) hooked++;
+        if (hk_swizzle_instance(capsCls, "isRemoteGatewayCapable", (IMP)hook_isRemoteGatewayCapable, (IMP *)&gOrigIsRemoteGatewayCapable)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsHomeHub", (IMP)hook_supportsHomeHub, (IMP *)&gOrigSupportsHomeHub)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsResidentSelection", (IMP)hook_supportsResidentSelection, (IMP *)&gOrigSupportsResidentSelection)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsResidentActionSetStateEvaluation", (IMP)hook_supportsResidentActionSetStateEvaluation, (IMP *)&gOrigSupportsResidentActionSetStateEvaluation)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsResidentFirstAccessoryCommunication", (IMP)hook_supportsResidentFirstAccessoryCommunication, (IMP *)&gOrigSupportsResidentFirstAccessoryCommunication)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsResidentFirmwareUpdate", (IMP)hook_supportsResidentFirmwareUpdate, (IMP *)&gOrigSupportsResidentFirmwareUpdate)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsNativeMatter", (IMP)hook_supportsNativeMatter, (IMP *)&gOrigSupportsNativeMatter)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsEventLog", (IMP)hook_supportsEventLog, (IMP *)&gOrigSupportsEventLog)) hooked++;
+        if (hk_swizzle_instance(capsCls, "supportsWakeOnLAN", (IMP)hook_supportsWakeOnLAN, (IMP *)&gOrigSupportsWakeOnLAN)) hooked++;
+
+        Class localDS = objc_getClass("HMDHomeLocalDeviceCapabilitiesDataSource");
+        if (hk_swizzle_instance(localDS, "isResidentCapable", (IMP)hook_localDS_isResidentCapable, (IMP *)&gOrigLocalDSIsResidentCapable)) hooked++;
+
+        Class roarV3DS = objc_getClass("HMDDefaultResidentDeviceManagerRoarV3DataSource");
+        if (hk_swizzle_instance(roarV3DS, "isResidentCapable", (IMP)hook_roarV3DS_isResidentCapable, (IMP *)&gOrigRoarV3DSIsResidentCapable)) hooked++;
+
+        Class roarDS = objc_getClass("HMDDefaultResidentDeviceManagerRoarDataSource");
+        if (hk_swizzle_instance(roarDS, "isResidentCapable", (IMP)hook_roarDS_isResidentCapable, (IMP *)&gOrigRoarDSIsResidentCapable)) hooked++;
+
+        Class hmCls = objc_getClass("HMDHomeManager");
+        if (hk_swizzle_instance(hmCls, "isResidentCapable", (IMP)hook_homeManager_isResidentCapable, (IMP *)&gOrigHomeManagerIsResidentCapable)) hooked++;
+        if (hk_swizzle_instance(hmCls, "isResidentEnabled", (IMP)hook_homeManager_isResidentEnabled, (IMP *)&gOrigHomeManagerIsResidentEnabled)) hooked++;
+        if (hk_swizzle_instance(hmCls, "residentEnabledState", (IMP)hook_homeManager_residentEnabledState, (IMP *)&gOrigHomeManagerResidentEnabledState)) hooked++;
+        if (hk_swizzle_instance(hmCls, "createCurrentResidentCapabilities", (IMP)hook_homeManager_createCurrentResidentCapabilities, (IMP *)&gOrigCreateCurrentResidentCapabilities)) hooked++;
+        if (hk_swizzle_instance(hmCls, "_addCurrentResidentDeviceToHomes:", (IMP)hook_homeManager_addCurrentResidentDeviceToHomes, (IMP *)&gOrigAddCurrentResidentDeviceToHomes)) hooked++;
+
+        Class pinfoCls = objc_getClass("HMFProductInfo");
+        if (hk_swizzle_class(pinfoCls, "productInfo", (IMP)hook_productInfo, (IMP *)&gOrigProductInfo)) hooked++;
+
+        Class roarBSCls = objc_getClass("HMDDefaultResidentDeviceManagerRoarBackingStore");
+        if (hk_swizzle_instance(roarBSCls, "findResidents:outHasResidents:", (IMP)hook_roarBackingStore_findResidents, (IMP *)&gOrigFindResidents)) hooked++;
+
+        Class homeCls = objc_getClass("HMDHome");
+        if (hk_swizzle_instance(homeCls, "setHomeHubState:", (IMP)hook_home_setHomeHubState, (IMP *)&gOrigSetHomeHubState)) hooked++;
+
+        Class roarV3Cls = objc_getClass("HMDResidentDeviceManagerRoarV3");
+        if (hk_swizzle_instance(roarV3Cls, "_startActingAsResident", (IMP)hook_roarV3_startActingAsResident, (IMP *)&gOrigStartActingAsResident)) hooked++;
+        if (hk_swizzle_instance(roarV3Cls, "updatePrimaryResidentWithUUID:actions:", (IMP)hook_roarV3_updatePrimaryResident, (IMP *)&gOrigUpdatePrimaryResident)) hooked++;
+
+        os_log(hk_log(), "[homeroost] installed %d hooks in pid=%d (%{public}s)", hooked, getpid(), getprogname());
+    });
+}
+
+static void hk_add_image_callback(const struct mach_header *mh, intptr_t vmaddr_slide) {
+    (void)mh;
+    (void)vmaddr_slide;
+    hk_install_hooks_if_ready();
+}
+
+static BOOL hook_bundle_load(id self, SEL _cmd) {
+    BOOL ok = gOrigBundleLoad ? gOrigBundleLoad(self, _cmd) : NO;
+    if (ok) {
+        hk_install_hooks_if_ready();
+    }
+    return ok;
+}
+
+static BOOL hook_bundle_loadAndReturnError(id self, SEL _cmd, NSError *__autoreleasing *error) {
+    BOOL ok = gOrigBundleLoadAndReturnError ? gOrigBundleLoadAndReturnError(self, _cmd, error) : NO;
+    if (ok) {
+        hk_install_hooks_if_ready();
+    }
+    return ok;
+}
+
+static void *hk_dlopen(const char *path, int mode) {
+    void *handle = dlopen(path, mode);
+    if (handle && hk_is_target_process()) {
+        hk_install_hooks_if_ready();
+    }
+    return handle;
+}
+DYLD_INTERPOSE(hk_dlopen, dlopen)
+
+__attribute__((constructor))
+static void hk_init(void) {
+    const char *prog = getprogname();
+    const char *testMode = getenv("HOMEROOST_TEST_MODE");
+    BOOL isTarget = (prog && strcmp(prog, "homed") == 0) || (testMode && strcmp(testMode, "1") == 0);
+    if (!isTarget) {
+        return;
+    }
+
+    if (hk_is_killswitch_active()) {
+        os_log(hk_log(), "[homeroost] disabled by kill-switch in pid=%d (%{public}s)", getpid(), prog ? prog : "?");
+        return;
+    }
+
+    os_log(hk_log(), "[homeroost] loaded in pid=%d (%{public}s)", getpid(), prog ? prog : "?");
+
+    if (objc_getClass("HMDDeviceCapabilities") != nil) {
+        hk_install_hooks_if_ready();
+        return;
+    }
+
+    // Swizzle NSBundle load paths in case homed loads HomeKitDaemon via NSBundle
+    Class bundleCls = [NSBundle class];
+    hk_swizzle_instance(bundleCls, "load", (IMP)hook_bundle_load, (IMP *)&gOrigBundleLoad);
+    hk_swizzle_instance(bundleCls, "loadAndReturnError:", (IMP)hook_bundle_loadAndReturnError, (IMP *)&gOrigBundleLoadAndReturnError);
+
+    // Backup for images loaded via other mechanisms; primary triggers are DYLD_INTERPOSE(dlopen) and NSBundle
+    _dyld_register_func_for_add_image(hk_add_image_callback);
+}

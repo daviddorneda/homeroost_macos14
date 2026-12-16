@@ -1,0 +1,24 @@
+name: 💡 Feature request
+description: Something HomeRoost should do.
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What should it do, and why?
+      description: Describe the problem first.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I read CONTRIBUTING.md and searched existing issues.
+          required: true
+        - label: I checked this myself and removed private data.
+          required: true
+        - label: I will add one follow-up comment with the original message, details and links.
+          required: true
+        - label: An AI tool wrote a large part of this. (Tick only if true. It is allowed.)
