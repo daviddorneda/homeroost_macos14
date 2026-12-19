@@ -38,9 +38,9 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 | Mac | macOS | Result |
 | :--- | :--- | :--- |
 | Mac mini M2 | 15.8.1 | Became the primary hub. Remote control and automations worked from another Wi-Fi network. |
-| Intel (x86_64) | 15.8.3 | Loads and passes the tests. Not tested as a live hub. |
+| AMD Ryzen 7 4800HS (x86_64 Hackintosh) | 15.8.3 | Loads and passes the tests. Not tested as a live hub. |
 
-These results come from the code before it was renamed to HomeRoost. Other macOS versions are untested. Starting again by itself after a reboot (`--persist`) is also untested.
+No real Intel Mac has been tested yet. These results come from the code before it was renamed to HomeRoost. Other macOS versions are untested. Starting again by itself after a reboot (`--persist`) is also untested.
 
 ### ⚠️ Known issue
 

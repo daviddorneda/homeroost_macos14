@@ -43,16 +43,13 @@ trap 'rm -f "$TMP_PLIST"' EXIT
 cp "${STOCK_PLIST}" "${TMP_PLIST}"
 plutil -convert xml1 "${TMP_PLIST}"
 
-python3 - "$TMP_PLIST" "$INSTALL_PATH" << 'PY'
-import plistlib, sys
-plist_path, dylib_path = sys.argv[1], sys.argv[2]
-with open(plist_path, "rb") as f:
-    data = plistlib.load(f)
-env = data.setdefault("EnvironmentVariables", {})
-env["DYLD_INSERT_LIBRARIES"] = dylib_path
-with open(plist_path, "wb") as f:
-    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
-PY
+PB="/usr/libexec/PlistBuddy"
+"$PB" -c "Delete :EnvironmentVariables:DYLD_INSERT_LIBRARIES" "${TMP_PLIST}" 2>/dev/null || true
+if ! "$PB" -c "Print :EnvironmentVariables" "${TMP_PLIST}" >/dev/null 2>&1; then
+  "$PB" -c "Add :EnvironmentVariables dict" "${TMP_PLIST}"
+fi
+"$PB" -c "Add :EnvironmentVariables:DYLD_INSERT_LIBRARIES string ${INSTALL_PATH}" "${TMP_PLIST}"
+plutil -lint "${TMP_PLIST}" >/dev/null
 
 sudo install -m 0644 -o root -g wheel "${TMP_PLIST}" "${OVERRIDE_PLIST}"
 

@@ -32,6 +32,7 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
 |---|---|---|
 | `HOMEROOST_ALL_HOMES=1` | unset (`0`) | Also inject the Mac into homes that already have an Apple TV / HomePod (acts as Standby hub, ranking last in `productTypePreferenceList`). |
 | `HOMEROOST_DISABLE_MATTER=1` | unset (`0`) | Leave `supportsNativeMatter` at macOS stock `NO` while keeping all other hub capabilities enabled. |
+| `HOMEROOST_SPOOF_VERSION=X.Y` | `18.5` | Override the software version string reported in the scoped Apple TV `HMFProductInfo` (experimental; default `18.5`). |
 | `HOMEROOST_DISABLE=1` | unset (`0`) | Disable all hooks at `homed` startup without uninstalling files. |
 | `/tmp/homeroost.disable` | absent | File-based kill-switch: if present, skips all hooks on next `homed` launch (no `sudo` required). |
 | `defaults write com.apple.homed HomeRoostDisabled -bool YES` | `NO` | Per-user defaults kill-switch for `residentEnabledState` / `isResidentEnabled` / `findResidents`. |

@@ -282,10 +282,14 @@ static id hook_productInfo(id self, SEL _cmd) {
         id ver = nil;
         Class swVerCls = objc_getClass("HMFSoftwareVersion");
         if (swVerCls) {
+            const char *verEnv = getenv("HOMEROOST_SPOOF_VERSION");
+            NSString *verStr = (verEnv && verEnv[0] != '\0')
+                ? [NSString stringWithUTF8String:verEnv]
+                : @"18.5";
             SEL initVerSel = sel_registerName("initWithVersionString:");
             id allocVer = ((id (*)(id, SEL))objc_msgSend)((id)swVerCls, sel_registerName("alloc"));
             if (allocVer && [allocVer respondsToSelector:initVerSel]) {
-                ver = ((id (*)(id, SEL, id))objc_msgSend)(allocVer, initVerSel, @"18.5");
+                ver = ((id (*)(id, SEL, id))objc_msgSend)(allocVer, initVerSel, verStr);
             }
         }
         if (!ver && realInfo) {
