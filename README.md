@@ -24,8 +24,8 @@ HomeRoost is an early, independent project. It is not affiliated with or endorse
 Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owner's name is hidden.
 
 <p align="center">
-  <strong>The Mac mini listed as the home hub</strong><br><br>
-  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists a Mac mini with the status Software Update Required.">
+  <strong>The Mac mini listed as the home hub (captured before persistence fix)</strong><br><br>
+  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists a Mac mini with the status Software Update Required, captured before the CoreData persistence fix.">
 </p>
 
 <p align="center">
@@ -55,9 +55,9 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub — and r
 
 | Mac | Chip / Arch | macOS | SIP On | SIP Off |
 | :--- | :--- | :--- | :--- | :--- |
-| Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | Not tested yet (target next check after persistence) | **Verified.** Runs `libhomeroost.dylib` (26 hooks) and persists hub records. Post-reboot stock `homed` (dylib not loaded) stayed primary resident with `0 of 1 resident devices unreachable` on macOS 26.6.2. |
-| ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified.** Builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (231/231 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
-| MacBook Air (`Mac14,15`) | Apple M2 (`arm64`) | 26.6.2 | **Verified (client-only).** `HomeRoost.dmg` mounts, passes `codesign`, disables Install Hub. Sees persisted hub as `tv` with `hasCapableResident = YES` (no `"Software Update Required"`, no `"No Response"`). | Not tested (main laptop, left SIP on). |
+| Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | Not tested yet (target next check after persistence) | **Verified.** Runs `libhomeroost.dylib` (26 hooks) and persists hub records. Post-reboot stock `homed` (dylib not loaded) stayed primary resident with `0 of 1 resident devices unreachable` and `hasCapableResident = YES` on macOS 26.6.2. |
+| ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified (build & client).** Stock `homed` runs cleanly; builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (231/231 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
+| MacBook Air (`Mac14,15`) | Apple M2 (`arm64`) | 26.6.2 | **Verified (client-only).** Stock `homed` runs cleanly; `HomeRoost.dmg` mounts, passes `codesign`, and disables Install Hub. Sees persisted hub as Apple TV with `hasCapableResident = YES` (no `"Software Update Required"`, no `"No Response"`). | Not tested (main laptop, left SIP on). |
 
 No real Intel Mac has been tested yet. Other macOS versions are untested. Starting `libhomeroost.dylib` again by itself after a reboot (`--persist`) is also untested.
 
