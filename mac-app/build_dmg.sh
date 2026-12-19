@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build universal HomeRoost.app (arm64 + x86_64) and package build/HomeRoost.dmg.
-# Requires Xcode Command Line Tools on macOS 15+ and a built build/libhomeroost.dylib.
+# Build universal HomeRoost.app (arm64 + x86_64) with Chamfer + Tabler assets
+# and package build/HomeRoost.dmg using dmgbuild (with hdiutil fallback).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT}/build"
@@ -17,7 +17,7 @@ if [[ ! -f "${BUILD_DIR}/libhomeroost.dylib" ]]; then
 fi
 
 rm -rf "${APP_DIR}" "${DMG_PATH}" "${STAGE_DIR}"
-mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources/scripts"
+mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources/scripts" "${APP_DIR}/Contents/Resources/IconsPNG"
 
 echo "[mac-app] Compiling arm64..."
 xcrun swiftc -O -parse-as-library -target arm64-apple-macosx15.0 -sdk "${SDK}" \
@@ -39,15 +39,37 @@ cp "${BUILD_DIR}/libhomeroost.dylib" "${APP_DIR}/Contents/Resources/libhomeroost
 cp "${ROOT}/scripts/"*.sh "${APP_DIR}/Contents/Resources/scripts/"
 chmod +x "${APP_DIR}/Contents/Resources/scripts/"*.sh
 
+if [[ -f "${ROOT}/mac-app/Assets/HomeRoost.icns" ]]; then
+  cp "${ROOT}/mac-app/Assets/HomeRoost.icns" "${APP_DIR}/Contents/Resources/HomeRoost.icns"
+fi
+if [[ -d "${ROOT}/mac-app/Assets/IconsPNG" ]]; then
+  cp "${ROOT}/mac-app/Assets/IconsPNG/"*.png "${APP_DIR}/Contents/Resources/IconsPNG/"
+fi
+
 echo "[mac-app] Ad-hoc signing ${APP_DIR}..."
 codesign --force --deep --sign - --timestamp=none "${APP_DIR}"
 
 echo "[mac-app] Packaging ${DMG_PATH}..."
-mkdir -p "${STAGE_DIR}"
-cp -R "${APP_DIR}" "${STAGE_DIR}/HomeRoost.app"
-ln -s /Applications "${STAGE_DIR}/Applications"
-hdiutil create -volname "HomeRoost" -srcfolder "${STAGE_DIR}" -ov -format UDZO "${DMG_PATH}" >/dev/null
-rm -rf "${STAGE_DIR}"
+if command -v dmgbuild >/dev/null 2>&1; then
+  dmgbuild -s "${ROOT}/mac-app/dmg/dmg-settings.py" \
+    -D "app=${APP_DIR}" \
+    -D "icon=${ROOT}/mac-app/Assets/HomeRoost.icns" \
+    -D "background=${ROOT}/mac-app/dmg/background.png" \
+    "HomeRoost" "${DMG_PATH}"
+elif command -v uvx >/dev/null 2>&1; then
+  uvx dmgbuild -s "${ROOT}/mac-app/dmg/dmg-settings.py" \
+    -D "app=${APP_DIR}" \
+    -D "icon=${ROOT}/mac-app/Assets/HomeRoost.icns" \
+    -D "background=${ROOT}/mac-app/dmg/background.png" \
+    "HomeRoost" "${DMG_PATH}"
+else
+  echo "[mac-app] dmgbuild not found; falling back to plain hdiutil create"
+  mkdir -p "${STAGE_DIR}"
+  cp -R "${APP_DIR}" "${STAGE_DIR}/HomeRoost.app"
+  ln -s /Applications "${STAGE_DIR}/Applications"
+  hdiutil create -volname "HomeRoost" -srcfolder "${STAGE_DIR}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+  rm -rf "${STAGE_DIR}"
+fi
 
 echo "[mac-app] Built ${DMG_PATH}"
 ls -lh "${DMG_PATH}"

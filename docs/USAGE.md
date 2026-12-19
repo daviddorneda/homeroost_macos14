@@ -43,6 +43,17 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
 
 ---
 
+## Using the Mac App (`HomeRoost.dmg`)
+
+Open `build/HomeRoost.dmg` and drag **HomeRoost.app** to **Applications**.
+
+- **Client-only safeguard:** On Macs with SIP enabled, **Install Hub** stays disabled and a warning banner explains why `com.apple.homed` is untouched.
+- **Appearance switcher:** Toggle **System / Light / Dark** in the top-right header pill (saved in `UserDefaults`). macOS **Increase Contrast** is followed automatically.
+- **Pre-install review sheet:** Clicking **Install Hub** opens a confirmation sheet listing every file written (2 files by default, or 4 files with `--persist`) before the macOS admin password prompt appears.
+- **Status & diagnostics:** Displays live `homed` status output with one-click **Copy** and **Refresh**, plus **Back Up** and **Uninstall** (with optional `--clean-persisted` toggle).
+
+---
+
 ## Refreshing Apple Home After Install
 
 If Apple Home was already open on your iPhone or MacBook before `homed` elected itself, force-quit and reopen Apple Home (or switch between homes once) to refresh the cached hub state and reveal the **Automation** tab.
