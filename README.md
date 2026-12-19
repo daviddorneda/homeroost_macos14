@@ -51,13 +51,13 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub — and r
 - [ ] Test on a real Intel Mac and an M1 Mac, and test `--persist` across a reboot.
 - [ ] Developer ID signing & notarization for distributing `HomeRoost.dmg`.
 
-## 🧪 Tested on
+## 🧪 Tested on (SIP On vs SIP Off)
 
-| Mac | macOS | Result |
-| :--- | :--- | :--- |
-| Mac mini M2 | 15.8.1 | Live primary hub on `libhomeroost.dylib`. With persisted resident records, stock `homed` also stayed primary resident across a reboot with `0 of 1 resident devices unreachable` on macOS 26.6.2. |
-| AMD Ryzen 7 4800HS (x86_64 Hackintosh) | 15.8.3 | Builds universal `libhomeroost.dylib` and `HomeRoost.dmg`; passes 7/7 test scenarios (231/231 assertions). Not tested as a live hub. |
-| MacBook Air M2 (SIP on) | 26.6.2 | Client-only; verified `HomeRoost.dmg` mounts/passes `codesign`, disables Install Hub when SIP is on, and sees the persisted hub as reachable (`tv`, `hasCapableResident = YES`). |
+| Mac | Chip / Arch | macOS | SIP On | SIP Off |
+| :--- | :--- | :--- | :--- | :--- |
+| Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | Not tested yet (target next check after persistence) | **Verified.** Runs `libhomeroost.dylib` (26 hooks) and persists hub records. Post-reboot stock `homed` (dylib not loaded) stayed primary resident with `0 of 1 resident devices unreachable` on macOS 26.6.2. |
+| ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified.** Builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (231/231 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
+| MacBook Air (`Mac14,15`) | Apple M2 (`arm64`) | 26.6.2 | **Verified (client-only).** `HomeRoost.dmg` mounts, passes `codesign`, disables Install Hub. Sees persisted hub as `tv` with `hasCapableResident = YES` (no `"Software Update Required"`, no `"No Response"`). | Not tested (main laptop, left SIP on). |
 
 No real Intel Mac has been tested yet. Other macOS versions are untested. Starting `libhomeroost.dylib` again by itself after a reboot (`--persist`) is also untested.
 
