@@ -128,6 +128,17 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 Made by Anh Pham · [anhpham.dev](https://anhpham.dev)
 
+## ☕ Support
+
+If HomeRoost saved you an Apple TV or helped you reuse a spare Mac, you can support the project here:
+
+<p align="center">
+  <a href="https://buymeacoffee.com/phuanh004"><strong>buymeacoffee.com/phuanh004</strong></a><br><br>
+  <a href="https://buymeacoffee.com/phuanh004">
+    <img src="docs/assets/buymeacoffee-qr.png" width="160" alt="Buy Me a Coffee QR code for phuanh004">
+  </a>
+</p>
+
 ## 📄 License
 
 [Apache-2.0](LICENSE). See [NOTICE](NOTICE).
