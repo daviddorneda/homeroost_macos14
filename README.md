@@ -24,8 +24,8 @@ HomeRoost is an early, independent project. It is not affiliated with or endorse
 Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owner's name is hidden.
 
 <p align="center">
-  <strong>The Mac mini listed as the home hub (captured before persistence fix)</strong><br><br>
-  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists a Mac mini with the status Software Update Required, captured before the CoreData persistence fix.">
+  <strong>The Mac mini listed as the home hub</strong><br><br>
+  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists Default Room Mac mini with the Apple TV icon and no errors.">
 </p>
 
 <p align="center">
@@ -34,16 +34,24 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 </p>
 
 <p align="center">
-  <strong>HomeRoost Mac app — Dark & Light themes (SIP enabled client-only safeguard)</strong><br><br>
-  <img src="docs/screenshots/homeroost-app-dark.png" width="420" alt="HomeRoost macOS app in Dark mode showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
-  <img src="docs/screenshots/homeroost-app-light.png" width="420" alt="HomeRoost macOS app in Light mode showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
+  <strong>HomeRoost Mac app</strong><br><br>
+  <img src="docs/screenshots/homeroost-app-dark.png" width="600" alt="HomeRoost macOS app showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
 </p>
 
 <p align="center">
-  <strong>Pre-install confirmation sheet & drag-to-Applications DMG</strong><br><br>
-  <img src="docs/screenshots/homeroost-app-install-sheet.png" width="420" alt="HomeRoost pre-install confirmation sheet listing every file written before entering the admin password">
-  <img src="docs/screenshots/homeroost-dmg.png" width="420" alt="HomeRoost.dmg Finder window with smooth obsidian theme and drag-to-Applications bays">
+  <strong>Drag-to-Applications DMG</strong><br><br>
+  <img src="docs/screenshots/homeroost-dmg.png" width="520" alt="HomeRoost.dmg Finder window with smooth obsidian theme and drag-to-Applications bays">
 </p>
+
+## 🧭 App walkthrough
+
+1. **Install the app.** Open `HomeRoost.dmg` and drag **HomeRoost.app** to **Applications**.
+2. **Check this Mac.** Launch HomeRoost to inspect your model, architecture, macOS version, SIP status, live `homed` state, and the status pill (`Client only`, `Ready (SIP off)`, `Installed`, or `Hub active`).
+3. **Client-only safeguard.** On a Mac with SIP enabled, **Install Hub** stays disabled and a warning banner confirms `com.apple.homed` will not be touched.
+4. **Back up first.** On your spare hub Mac (SIP disabled), click **Back Up** to save the stock LaunchAgent state before changing anything.
+5. **Review files & install.** Click **Install Hub** (optionally enable *Restart after reboot (`--persist`)*). A confirmation sheet lists every file written before macOS shows the admin password prompt.
+6. **Theme & diagnostics.** Switch **System / Light / Dark** from the header pill (macOS *Increase Contrast* is followed automatically), use **Refresh** to re-check `homed`, or **Copy** the **Status & Output** log.
+7. **Refresh Home & undo.** Reopen Apple Home to see the Mac listed as a hub with the **Automation** tab unlocked. To revert anytime, click **Uninstall** (check *Clean persisted rows on uninstall* to also delete persisted CoreData/CloudKit records).
 
 ## 🎯 Goal
 
