@@ -6,6 +6,7 @@
 - Added opt-in CoreData/CloudKit persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) and reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID`, `scripts/uninstall.sh --clean-persisted`) linking `MKFResident` and `MKFAppleMediaAccessory` so unmodified macOS 26 clients show the hub as reachable with the Apple TV icon (`hasCapableResident = YES`, no `"Software Update Required"`, no `"No Response"`).
 - Verified live on Mac mini M2 (`15.8.1`) that once persisted, stock unmodified `homed` stayed primary resident across a full reboot without loading `libhomeroost.dylib`.
 - Added opt-in A/B environment variables `HOMEROOST_SPOOF_VERSION` and `HOMEROOST_HK_VERSION`.
+- Added a 4-step plain-language first-launch & `?` in-app walkthrough (`WalkthroughSheet`), live dynamic one-line next-step coach hints in the main `ACTIONS` card and Step 3, responsive `840px` hero layout fix, and `isPreviewAppearance` guard ensuring true **System** default on first launch.
 - Added native universal SwiftUI Mac app (`mac-app/` → `build/HomeRoost.dmg`) with smooth filleted Chamfer UI, WCAG AAA (`>= 7.0:1`) neutral obsidian Dark/Light/High Contrast palettes, automatic macOS Increase Contrast support, System/Light/Dark switcher, seamless `LiveBadge` status pill, bundled MIT Tabler Icons, pre-install confirmation sheet (2-file default / 4-file `--persist`), and custom `dmgbuild` drag-to-Applications Finder window.
 - Replaced the `python3` plist edit in `scripts/install.sh` with `/usr/libexec/PlistBuddy` + `plutil -lint`.
 - Expanded test suite to 7/7 scenarios (231/231 assertions).

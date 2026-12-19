@@ -344,6 +344,7 @@ struct LiveBadge: View {
             Text(text)
                 .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .foregroundStyle(color)
         .padding(.horizontal, 11)
@@ -415,6 +416,33 @@ struct SystemInfo {
         if sipEnabled == false { return "Ready (SIP off)" }
         return "Client only"
     }
+
+    var readinessHeadline: String {
+        if dylibLoaded { return "This Mac is running your home" }
+        if dylibInstalled { return "Almost ready to go" }
+        if sipEnabled == false { return "This Mac is ready to be your hub" }
+        return "Great for checking in — not for setup"
+    }
+
+    var readinessDetail: String {
+        if dylibLoaded { return "Keep it plugged in. Open Apple Home on your phone or Mac anytime." }
+        if dylibInstalled { return "Tap Refresh on the main screen, or restart this Mac once." }
+        if sipEnabled == false { return "Keep it plugged in and awake so your home stays reachable." }
+        return "This looks like your main Mac. Open HomeRoost on a spare Mac that stays on."
+    }
+
+    var nextStepHint: String {
+        if dylibLoaded { return "You're all set — open Apple Home." }
+        if dylibInstalled { return "Almost done — tap Refresh or restart." }
+        if sipEnabled == false { return "Next: tap Back Up, then Install Hub." }
+        return "Run setup on your spare Mac instead."
+    }
+
+    var completedSetupSteps: Int {
+        if dylibLoaded { return 3 }
+        if dylibInstalled { return 2 }
+        return 0
+    }
 }
 
 @MainActor
@@ -424,17 +452,22 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var persistOnReboot: Bool = false
     @Published var cleanPersistedOnUninstall: Bool = false
     @Published var showInstallConfirm: Bool = false
+    @Published var showWalkthrough: Bool = false
+    @Published var walkthroughStep: Int = 0
     @Published var isBusy: Bool = false
     @Published var copiedLog: Bool = false
     @Published var highContrast: Bool = false
     @Published var appearanceMode: AppearanceMode = .system {
         didSet {
-            UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
+            if !isPreviewAppearance {
+                UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
+            }
             applyAppearance()
         }
     }
 
     private var hcOverride: Bool? = nil
+    private var isPreviewAppearance: Bool = false
     private var displayObserver: NSObjectProtocol? = nil
 
     init() {
@@ -443,8 +476,10 @@ final class HomeRoostViewModel: ObservableObject {
             hcOverride = true
         }
         if env["HOMEROOST_LIGHT_MODE"] == "1" {
+            isPreviewAppearance = true
             appearanceMode = .light
         } else if env["HOMEROOST_DARK_MODE"] == "1" {
+            isPreviewAppearance = true
             appearanceMode = .dark
         } else if let saved = UserDefaults.standard.string(forKey: "appearanceMode"),
                   let mode = AppearanceMode(rawValue: saved) {
@@ -470,8 +505,23 @@ final class HomeRoostViewModel: ObservableObject {
         }
     }
 
+    func setAppearanceMode(_ mode: AppearanceMode) {
+        isPreviewAppearance = false
+        appearanceMode = mode
+    }
+
     func applyAppearance() {
         NSApp?.appearance = appearanceMode.nsAppearance
+    }
+
+    func openWalkthrough(step: Int = 0) {
+        walkthroughStep = max(0, min(3, step))
+        showWalkthrough = true
+    }
+
+    func completeWalkthrough() {
+        UserDefaults.standard.set(true, forKey: "hasCompletedWalkthrough")
+        showWalkthrough = false
     }
 
     private func applyContrast() {
@@ -851,6 +901,346 @@ struct InstallConfirmSheet: View {
     }
 }
 
+struct WalkthroughSheet: View {
+    @ObservedObject var vm: HomeRoostViewModel
+    private let totalSteps = 4
+
+    private var headerIcon: String {
+        switch vm.walkthroughStep {
+        case 0:  "home-cog"
+        case 1:  "device-desktop"
+        case 2:  "download"
+        default: "check"
+        }
+    }
+
+    private var headerTitle: String {
+        switch vm.walkthroughStep {
+        case 0:  "Meet HomeRoost"
+        case 1:  "Is this Mac ready?"
+        case 2:  "3 quick taps to set up"
+        default: "You're ready"
+        }
+    }
+
+    private var headerSubtitle: String {
+        switch vm.walkthroughStep {
+        case 0:  "Turn a spare Mac into your Apple Home hub."
+        case 1:  "We checked this Mac for you."
+        case 2:  "Just follow along in order."
+        default: "Your home, running quietly in the background."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(vm.walkthroughStep == 3 ? HRTheme.okPillBg : HRTheme.warnPillBg)
+                        .frame(width: 42, height: 42)
+                        .overlay {
+                            if HRTheme.highContrast {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(vm.walkthroughStep == 3 ? HRTheme.ok : HRTheme.accent, lineWidth: 1.5)
+                            }
+                        }
+                    TablerIcon(name: headerIcon, size: 20)
+                        .foregroundStyle(vm.walkthroughStep == 3 ? HRTheme.ok : HRTheme.accent)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headerTitle)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(HRTheme.ink)
+                    Text(headerSubtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(HRTheme.heroSub)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text("Step \(vm.walkthroughStep + 1) of \(totalSteps)")
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(HRTheme.mute)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(HRTheme.offPillBg, in: Capsule())
+                    .overlay {
+                        if HRTheme.highContrast {
+                            Capsule().stroke(HRTheme.line, lineWidth: 1.25)
+                        }
+                    }
+            }
+            .padding(14)
+            .background {
+                ZStack {
+                    HRTheme.hero
+                    DiagonalStripes()
+                }
+                .clipShape(ChamferShape(cut: 12, cornerRadius: 6))
+            }
+            .overlay(
+                ChamferShape(cut: 12, cornerRadius: 6)
+                    .inset(by: HRTheme.borderWidth / 2)
+                    .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.85), lineWidth: HRTheme.borderWidth)
+            )
+
+            // Step content
+            ChamferCard(cut: 12, cornerRadius: 6, padding: 14) {
+                switch vm.walkthroughStep {
+                case 0:
+                    stepLabel("THE SHORT VERSION")
+                    guideRow(
+                        icon: "home-cog",
+                        iconTint: HRTheme.accent,
+                        title: "Control home from anywhere",
+                        detail: "Lights, locks, and routines work even when you're away."
+                    )
+                    guideRow(
+                        icon: "shield-lock",
+                        iconTint: HRTheme.ok,
+                        title: "Your main Mac stays safe",
+                        detail: "Nothing changes unless a Mac is ready for setup."
+                    )
+                    guideRow(
+                        icon: "trash",
+                        iconTint: HRTheme.mute,
+                        title: "Undo in one click",
+                        detail: "Changed your mind? Uninstall puts everything back."
+                    )
+                case 1:
+                    HStack {
+                        stepLabel("THIS MAC")
+                        Spacer()
+                        LiveBadge(style: vm.info.badgeStyle, text: vm.info.statusLabel)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(vm.info.readinessHeadline)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(HRTheme.ink)
+                        Text(vm.info.readinessDetail)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(HRTheme.mute)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(HRTheme.card2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(HRTheme.highContrast ? HRTheme.line : HRTheme.line.opacity(0.45), lineWidth: 1)
+                    )
+                    HStack(spacing: 14) {
+                        Text("\(vm.info.model) · macOS \(vm.info.osVersion)")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(HRTheme.mute)
+                        Spacer()
+                        Text(vm.info.sipEnabled == false ? "Setup unlocked" : "Setup locked for safety")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(vm.info.sipEnabled == false ? HRTheme.warn : HRTheme.ok)
+                    }
+                    .padding(.top, 2)
+                case 2:
+                    HStack {
+                        stepLabel("YOUR NEXT MOVE")
+                        Spacer()
+                        Text(vm.info.nextStepHint)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(vm.info.dylibLoaded ? HRTheme.ok : HRTheme.accent)
+                            .lineLimit(1)
+                    }
+                    numberedRow(
+                        num: "1",
+                        done: vm.info.completedSetupSteps >= 1,
+                        title: "Save a backup",
+                        detail: "Tap Back Up first — just in case, takes two seconds."
+                    )
+                    numberedRow(
+                        num: "2",
+                        done: vm.info.completedSetupSteps >= 2,
+                        title: "Turn it on",
+                        detail: "Tap Install Hub. We show every change before asking."
+                    )
+                    numberedRow(
+                        num: "3",
+                        done: vm.info.completedSetupSteps >= 3,
+                        title: "Open Apple Home",
+                        detail: "Reopen the Home app and your Automations show up."
+                    )
+                default:
+                    stepLabel("GOOD TO KNOW")
+                    guideRow(
+                        icon: "refresh",
+                        iconTint: HRTheme.ok,
+                        title: "Keep your spare Mac awake",
+                        detail: "Leave it plugged in so your home works from anywhere."
+                    )
+                    guideRow(
+                        icon: "copy",
+                        iconTint: HRTheme.accent,
+                        title: "Need help later?",
+                        detail: "Tap Refresh or Copy if something ever looks off."
+                    )
+                    guideRow(
+                        icon: "home-cog",
+                        iconTint: HRTheme.mute,
+                        title: "See this guide again",
+                        detail: "Tap the ? button at the top right anytime."
+                    )
+                }
+            }
+            .frame(minHeight: 196, alignment: .topLeading)
+
+            // Footer: centered progress dots independent of Skip / Back / Next widths
+            ZStack {
+                HStack(spacing: 6) {
+                    ForEach(0..<totalSteps, id: \.self) { idx in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                vm.walkthroughStep = idx
+                            }
+                        } label: {
+                            Capsule()
+                                .fill(idx == vm.walkthroughStep ? HRTheme.accent : HRTheme.line)
+                                .frame(width: idx == vm.walkthroughStep ? 18 : 7, height: 7)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Go to step \(idx + 1)")
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    if vm.walkthroughStep < totalSteps - 1 {
+                        Button("Skip") {
+                            vm.completeWalkthrough()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(HRTheme.mute)
+                    }
+
+                    Spacer()
+
+                    if vm.walkthroughStep > 0 {
+                        Button("Back") {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                vm.walkthroughStep -= 1
+                            }
+                        }
+                        .buttonStyle(ChamferButtonStyle(kind: .secondary))
+                    }
+
+                    Button {
+                        if vm.walkthroughStep < totalSteps - 1 {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                vm.walkthroughStep += 1
+                            }
+                        } else {
+                            vm.completeWalkthrough()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(vm.walkthroughStep < totalSteps - 1 ? "Next" : "Let's Go")
+                            if vm.walkthroughStep == totalSteps - 1 {
+                                TablerIcon(name: "check", size: 13)
+                            }
+                        }
+                    }
+                    .buttonStyle(ChamferButtonStyle(kind: .primary))
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 656)
+        .background(HRTheme.window)
+        .id(vm.highContrast)
+    }
+
+    private func stepLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold))
+            .tracking(0.6)
+            .foregroundStyle(HRTheme.mute)
+    }
+
+    private func guideRow(icon: String, iconTint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(HRTheme.hero)
+                    .frame(width: 30, height: 30)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.6), lineWidth: 1)
+                    )
+                TablerIcon(name: icon, size: 15)
+                    .foregroundStyle(iconTint)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(HRTheme.ink)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(HRTheme.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HRTheme.card2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(HRTheme.highContrast ? HRTheme.line : HRTheme.line.opacity(0.45), lineWidth: 1)
+        )
+    }
+
+    private func numberedRow(num: String, done: Bool, title: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(done ? HRTheme.okPillBg : HRTheme.warnPillBg)
+                    .frame(width: 30, height: 30)
+                    .overlay {
+                        if HRTheme.highContrast {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(done ? HRTheme.ok : HRTheme.accent, lineWidth: 1.25)
+                        }
+                    }
+                if done {
+                    TablerIcon(name: "check", size: 15)
+                        .foregroundStyle(HRTheme.ok)
+                } else {
+                    Text(num)
+                        .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(HRTheme.accent)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(HRTheme.ink)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(HRTheme.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HRTheme.card2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(HRTheme.highContrast ? HRTheme.line : HRTheme.line.opacity(0.45), lineWidth: 1)
+        )
+    }
+}
+
 struct ContentView: View {
     @StateObject private var vm = HomeRoostViewModel()
 
@@ -858,13 +1248,15 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             // Hero Header Card (neutral obsidian/slate so the night-teal bird logo pops)
             ChamferCard(fill: HRTheme.hero, border: HRTheme.line, striped: true, padding: 14) {
-                HStack(spacing: 13) {
+                HStack(spacing: 10) {
                     BrandLogoBadge(size: 52)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("HomeRoost")
                             .font(HRTheme.heading(22))
                             .foregroundStyle(HRTheme.ink)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Text("Use an always-on spare Mac as an Apple Home hub")
                             .font(.system(size: 12.5))
                             .foregroundStyle(HRTheme.heroSub)
@@ -876,7 +1268,21 @@ struct ContentView: View {
 
                     LiveBadge(style: vm.info.badgeStyle, text: vm.info.statusLabel)
 
-                    AppearanceSwitcher(mode: $vm.appearanceMode)
+                    AppearanceSwitcher(mode: Binding(
+                        get: { vm.appearanceMode },
+                        set: { vm.setAppearanceMode($0) }
+                    ))
+
+                    Button {
+                        vm.openWalkthrough(step: 0)
+                    } label: {
+                        Image(systemName: "questionmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .frame(width: 10, height: 14)
+                    }
+                    .buttonStyle(ChamferButtonStyle(kind: .secondary))
+                    .help("Open setup walkthrough")
+                    .accessibilityLabel("Open setup walkthrough")
 
                     Button {
                         vm.refresh()
@@ -884,6 +1290,8 @@ struct ContentView: View {
                         HStack(spacing: 5) {
                             TablerIcon(name: "refresh", size: 13)
                             Text("Refresh")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                     .buttonStyle(ChamferButtonStyle(kind: .secondary))
@@ -918,10 +1326,17 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
 
                 ChamferCard(cut: 12, padding: 14) {
-                    Text("ACTIONS")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(HRTheme.mute)
+                    HStack {
+                        Text("ACTIONS")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(HRTheme.mute)
+                        Spacer()
+                        Text(vm.isBusy ? "Working…" : vm.info.nextStepHint)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(vm.info.dylibLoaded ? HRTheme.ok : HRTheme.accent)
+                            .lineLimit(1)
+                    }
 
                     let installDisabled = vm.info.sipEnabled != false || vm.isBusy
                     let uninstallDisabled = vm.isBusy || !vm.info.dylibInstalled
@@ -1063,12 +1478,15 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .frame(width: 796)
+        .frame(width: 840)
         .fixedSize(horizontal: false, vertical: true)
         .background(HRTheme.window)
         .id(vm.highContrast)
         .sheet(isPresented: $vm.showInstallConfirm) {
             InstallConfirmSheet(vm: vm)
+        }
+        .sheet(isPresented: $vm.showWalkthrough) {
+            WalkthroughSheet(vm: vm)
         }
         .onAppear {
             vm.applyAppearance()
@@ -1079,6 +1497,16 @@ struct ContentView: View {
             if env["HOMEROOST_PREVIEW_INSTALL_SHEET"] == "1" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     vm.showInstallConfirm = true
+                }
+            } else if env["HOMEROOST_PREVIEW_WALKTHROUGH"] == "1" {
+                let step = Int(env["HOMEROOST_PREVIEW_WALKTHROUGH_STEP"] ?? "0") ?? 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    vm.openWalkthrough(step: step)
+                }
+            } else if env["HOMEROOST_SKIP_WALKTHROUGH"] != "1",
+                      !UserDefaults.standard.bool(forKey: "hasCompletedWalkthrough") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    vm.openWalkthrough(step: 0)
                 }
             }
         }

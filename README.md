@@ -35,7 +35,7 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 
 <p align="center">
   <strong>HomeRoost Mac app</strong><br><br>
-  <img src="docs/screenshots/homeroost-app-dark.png" width="560" alt="HomeRoost macOS app showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
+  <img src="docs/screenshots/homeroost-app.png" width="560" alt="HomeRoost macOS app showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, walkthrough button, live next-step hint, SIP warning banner, and live homed status output">
 </p>
 
 <p align="center">
