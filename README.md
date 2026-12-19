@@ -33,18 +33,38 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
   <img src="docs/screenshots/automation-tab.png" width="560" alt="The Home app on a Mac with the Automation tab open">
 </p>
 
+## 🎯 Goal
+
+Make an always-on spare Mac act as a stable, reversible Apple Home hub — and reduce how long SIP needs to stay off. The long-term goal is **one-time setup (no ongoing SIP-off requirement)**: our latest live test confirmed that after persisting the linked resident records once, stock unmodified `homed` continued acting as the primary hub across a reboot.
+
+## 📊 Progress
+
+- [x] Universal library (`x86_64` + `arm64e`, 26 hooks, `-Wall -Wextra -Werror`) running live on Mac mini M2 (`macOS 15.8.1`).
+- [x] Test suite passing **7/7 scenarios × 33 assertions (231/231)** on macOS 15.8.3 (Xcode 26.3).
+- [x] `scripts/install.sh` uses `/usr/libexec/PlistBuddy` + `plutil -lint` (no `python3` dependency).
+- [x] Native universal SwiftUI Mac app source + `.dmg` build script (`mac-app/build_dmg.sh`).
+- [x] StatusKit `Failed to create state domain data from record` error silenced by default (1-byte empty OPACK `ddp` payload; opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
+- [x] Opt-in CoreData/CloudKit resident persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) + verified reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID` / `uninstall.sh --clean-persisted`) clears `No Response`, `Software Update Required`, `?` icon, and `hasCapableResident = NO` on macOS 26.6.2 clients.
+- [x] Post-reboot check: stock unmodified `homed` stayed primary resident with `libhomeroost.dylib` not loaded after persisting once.
+- [ ] Verify remote toggle + one automation on stock `homed` after reboot, then test re-enabling SIP on the hub Mac.
+- [ ] Avoid the "Teach Siri Your Voice" HomePod banner triggered by the persisted linked accessory.
+- [ ] Test on a real Intel Mac and an M1 Mac, and test `--persist` across a reboot.
+- [ ] Developer ID signing & notarization for distributing `HomeRoost.dmg`.
+
 ## 🧪 Tested on
 
 | Mac | macOS | Result |
 | :--- | :--- | :--- |
-| Mac mini M2 | 15.8.1 | Became the primary hub. Remote control and automations worked from another Wi-Fi network. |
-| AMD Ryzen 7 4800HS (x86_64 Hackintosh) | 15.8.3 | Loads and passes the tests. Not tested as a live hub. |
+| Mac mini M2 | 15.8.1 | Live primary hub on `libhomeroost.dylib`. With persisted resident records, stock `homed` also stayed primary resident across a reboot with `0 of 1 resident devices unreachable` on macOS 26.6.2. |
+| AMD Ryzen 7 4800HS (x86_64 Hackintosh) | 15.8.3 | Builds universal `libhomeroost.dylib` and `HomeRoost.dmg`; passes 7/7 test scenarios (231/231 assertions). Not tested as a live hub. |
+| MacBook Air M2 (SIP on) | 26.6.2 | Client-only; verified `HomeRoost.dmg` mounts/passes `codesign`, disables Install Hub when SIP is on, and sees the persisted hub as reachable (`tv`, `hasCapableResident = YES`). |
 
-No real Intel Mac has been tested yet. These results come from the code before it was renamed to HomeRoost. Other macOS versions are untested. Starting again by itself after a reboot (`--persist`) is also untested.
+No real Intel Mac has been tested yet. Other macOS versions are untested. Starting `libhomeroost.dylib` again by itself after a reboot (`--persist`) is also untested.
 
-### ⚠️ Known issue
+### ⚠️ Known issues
 
-The Home app on macOS 26 shows the hub as "Software Update Required" instead of "Connected".
+- **Without `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`:** the Home app on macOS 26 shows the hub as "Software Update Required" (and macOS 15 may show "No Response" in the menu) because unmodified clients receive no linked accessory / `rawCapabilities`.
+- **With `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`:** Apple Home may show a "Teach Siri Your Voice" HomePod banner on the dashboard.
 
 ## 🚀 Quick start
 
@@ -58,7 +78,13 @@ make test               # run the tests (macOS 15 only)
 ./scripts/status.sh     # check that it is running
 ```
 
-To remove it, run `./scripts/uninstall.sh`.
+To remove it, run `./scripts/uninstall.sh` (add `--clean-persisted` to also delete persisted CoreData/CloudKit resident records).
+
+To build the native Mac app (`.dmg`, requires Xcode CLT):
+
+```bash
+./mac-app/build_dmg.sh  # outputs build/HomeRoost.dmg
+```
 
 ## 📚 Docs
 

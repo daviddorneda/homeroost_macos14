@@ -9,14 +9,21 @@ macOS already contains the code that runs a home hub. It stays off because a Mac
 
 No Apple file is changed on disk. With the default install, a reboot brings back the normal service.
 
-## Why SIP must be off
+## Persisted mode & post-reboot behavior
 
-`homed` is part of macOS. With SIP on, macOS does not load outside libraries into it. We have not found a way around this with SIP on.
+By default, HomeRoost only injects an in-memory `HMDResidentDevice`. Because HH2 clients check `[resident hf_linkedAccessory]` and `rawCapabilities` from CloudKit/CoreData, unmodified clients may display a `?` icon, "No Response", or "Software Update Required".
+
+When `HOMEROOST_PERSIST_RESIDENT_HOME_UUID=<UUID|ALL>` is set, HomeRoost writes a linked `MKFResident` + `MKFAppleMediaAccessory` pair through Apple's own `materializeOrCreate*` helpers so CloudKit syncs full capabilities to unmodified clients. On Mac mini M2 (`15.8.1`), stock `homed` continued acting as primary resident across a reboot even without `libhomeroost.dylib` loaded. Remove these records cleanly with `./scripts/uninstall.sh --clean-persisted`.
+
+## Why SIP must be off (at least for setup)
+
+`homed` is part of macOS. With SIP on, macOS does not load outside libraries into it. Whether SIP can be turned back on permanently after one-time persistence is currently being tested (see the README roadmap).
 
 ## Where to look
 
 | Path | What it holds |
 | :--- | :--- |
-| `src/homeroost.m` | The library |
-| `tests/test_shim.m` | The tests |
+| `src/homeroost.m` | The library (26 Objective-C runtime hooks) |
+| `tests/test_shim.m` | The 7-scenario test harness |
+| `mac-app/` | Native universal SwiftUI app + `.dmg` packaging script |
 | `scripts/` | Install, status, backup, restore, uninstall |
