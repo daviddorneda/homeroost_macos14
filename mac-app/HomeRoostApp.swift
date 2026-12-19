@@ -1,6 +1,397 @@
 import AppKit
 import SwiftUI
 
+// MARK: - HomeRoost × Chamfer Design Tokens (WCAG AAA >= 7.0:1)
+// Neutral obsidian/slate surfaces inspired by zephyrus-companion so the night-teal
+// HomeRoost bird logo pops cleanly. Brand colors from homeroost-branding/DESIGN-SYSTEM.md
+// are reserved for focused accents:
+//   Night teal #12343B | Cream #F4EBDD | Sage #8FB3A5 | Lamp amber #FFB84D
+// Every active text/icon pair across Light, Dark, HC-Light, and HC-Dark is verified >= 7.0:1.
+
+enum HRTheme {
+    static let chamfer: CGFloat = 14
+
+    /// Driven by NSWorkspace.accessibilityDisplayShouldIncreaseContrast, the header HC toggle,
+    /// or HOMEROOST_HIGH_CONTRAST=1. Mirrors zephyrus-companion Theme.highContrast.
+    nonisolated(unsafe) static var highContrast = false
+
+    // Fixed brand accents
+    static let brandNightTeal = Color(nsColor: rgb(0x12343B))
+    static let brandCream     = Color(nsColor: rgb(0xF4EBDD))
+    static let brandAmber     = Color(nsColor: rgb(0xFFB84D))
+
+    // Neutral surfaces
+    static let window = dynamic(light: 0xF2F4F7, dark: 0x0B0D11, hcLight: 0xFFFFFF, hcDark: 0x000000)
+    static let hero   = dynamic(light: 0xFFFFFF, dark: 0x14181F, hcLight: 0xFFFFFF, hcDark: 0x0A0C10)
+    static let card   = dynamic(light: 0xFFFFFF, dark: 0x13171D, hcLight: 0xFFFFFF, hcDark: 0x0A0C10)
+    static let card2  = dynamic(light: 0xEAEEF3, dark: 0x1E242D, hcLight: 0xE8ECF2, hcDark: 0x181D24)
+    static let logBg  = dynamic(light: 0xF6F8FA, dark: 0x0D1015, hcLight: 0xFFFFFF, hcDark: 0x000000)
+
+    // Ink & borders
+    static let ink        = dynamic(light: 0x10141A, dark: 0xF5F3EE, hcLight: 0x000000, hcDark: 0xFFFFFF)
+    static let mute       = dynamic(light: 0x3B4452, dark: 0xB7C0CC, hcLight: 0x1F242C, hcDark: 0xE5E9F0)
+    static let heroSub    = dynamic(light: 0x3B4452, dark: 0xC8D2DE, hcLight: 0x1F242C, hcDark: 0xE5E9F0)
+    static let link       = dynamic(light: 0x2F3845, dark: 0xC4CDD9, hcLight: 0x000000, hcDark: 0xFFFFFF)
+    static let disabledFg = dynamic(light: 0x5D6675, dark: 0x8B95A5, hcLight: 0x3D4552, hcDark: 0xB0B8C4)
+    static let line       = dynamic(light: 0xC3CAD5, dark: 0x303846, hcLight: 0x434B57, hcDark: 0xA3ABB8)
+
+    // Semantic AAA foregrounds
+    static let accent = dynamic(light: 0x6E4100, dark: 0xFFC870, hcLight: 0x4A2A00, hcDark: 0xFFE08A)
+    static let ok     = dynamic(light: 0x065438, dark: 0x76EBC0, hcLight: 0x003D27, hcDark: 0x9CF7D3)
+    static let warn   = dynamic(light: 0x6B3F00, dark: 0xFFCE73, hcLight: 0x4A2A00, hcDark: 0xFFE08A)
+    static let danger = dynamic(light: 0x7F1D1D, dark: 0xFFB3B3, hcLight: 0x5C0000, hcDark: 0xFFC7C7)
+
+    // Solid pre-blended fills so rendered contrast matches Python WCAG verification exactly
+    static let primaryBg  = dynamic(light: 0x12343B, dark: 0x1B4B54, hcLight: 0x0B2227, hcDark: 0x0F3D46)
+    static let primaryFg  = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, hcLight: 0xFFFFFF, hcDark: 0xFFFFFF)
+    static let dangerBg   = dynamic(light: 0xFDF2F2, dark: 0x2B1F25, hcLight: 0xFFF0F0, hcDark: 0x2D0A0A)
+    static let okPillBg   = dynamic(light: 0xE9F0ED, dark: 0x1D3131, hcLight: 0xE6F5EE, hcDark: 0x092B1E)
+    static let warnPillBg = dynamic(light: 0xF4EFE8, dark: 0x332D25, hcLight: 0xFFF4DB, hcDark: 0x332200)
+    static let offPillBg  = dynamic(light: 0xE6EAF0, dark: 0x232A35, hcLight: 0xE2E6EC, hcDark: 0x1E232B)
+    static let bannerBg   = dynamic(light: 0xF4ECDF, dark: 0x231E17, hcLight: 0xFFF6DF, hcDark: 0x241A00)
+
+    // Logo plate behind HomeRoost.icns — soft neutral/cream halo with subtle hairline border
+    // so the night-teal squircle pops gently without a harsh yellow sticker ring.
+    static let logoPlate       = dynamic(light: 0xF5F7FA, dark: 0xF4EBDD, hcLight: 0xFFFFFF, hcDark: 0xFFFFFF)
+    static let logoPlateBorder = dynamic(light: 0xD2D8E2, dark: 0x3A4250, hcLight: 0x434B57, hcDark: 0xFFE08A)
+
+    // Subtle diagonal stripe for the hero card only
+    static let stripe = Color(nsColor: NSColor(name: nil) { a in
+        switch Appearance.match(a, highContrast: highContrast) {
+        case .dark:             NSColor(white: 1, alpha: 0.035)
+        case .highContrastDark: NSColor(white: 1, alpha: 0.055)
+        case .light:            NSColor(white: 0, alpha: 0.030)
+        case .highContrastLight:NSColor(white: 0, alpha: 0.045)
+        }
+    })
+
+    static var borderWidth: CGFloat { highContrast ? 1.5 : 1.0 }
+
+    static func heading(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .bold)
+    }
+
+    enum Appearance: Equatable {
+        case light, dark, highContrastLight, highContrastDark
+
+        static func match(_ a: NSAppearance, highContrast: Bool) -> Appearance {
+            let name = a.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+            let dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
+            let hc = highContrast || name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
+            return hc ? (dark ? .highContrastDark : .highContrastLight) : (dark ? .dark : .light)
+        }
+    }
+
+    private static func dynamic(light: UInt32, dark: UInt32, hcLight: UInt32, hcDark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            switch Appearance.match(appearance, highContrast: highContrast) {
+            case .light:             rgb(light)
+            case .dark:              rgb(dark)
+            case .highContrastLight: rgb(hcLight)
+            case .highContrastDark:  rgb(hcDark)
+            }
+        })
+    }
+
+    private static func rgb(_ v: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((v >> 16) & 0xFF) / 255,
+            green: CGFloat((v >> 8) & 0xFF) / 255,
+            blue: CGFloat(v & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+
+// MARK: - Smooth Chamfer Primitives
+// Retains the signature top-left / bottom-right chamfer silhouette while filleting every vertex
+// with tangent arcs so cards, buttons, and callouts harmonize with the soft rounded bird logo.
+
+struct ChamferShape: InsettableShape {
+    var cut: CGFloat = HRTheme.chamfer
+    var cornerRadius: CGFloat = 6
+    var insetAmount: CGFloat = 0
+
+    func inset(by amount: CGFloat) -> ChamferShape {
+        var copy = self
+        copy.insetAmount += amount
+        return copy
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard r.width > 0, r.height > 0 else { return Path() }
+        let c = min(cut, min(r.width, r.height) / 3)
+        let rad = min(cornerRadius, c * 0.65, min(r.width, r.height) * 0.25)
+
+        let p0 = CGPoint(x: r.minX + c, y: r.minY)
+        let p1 = CGPoint(x: r.maxX, y: r.minY)
+        let p2 = CGPoint(x: r.maxX, y: r.maxY - c)
+        let p3 = CGPoint(x: r.maxX - c, y: r.maxY)
+        let p4 = CGPoint(x: r.minX, y: r.maxY)
+        let p5 = CGPoint(x: r.minX, y: r.minY + c)
+        let start = CGPoint(x: (p0.x + p1.x) / 2, y: r.minY)
+
+        return Path { p in
+            p.move(to: start)
+            p.addArc(tangent1End: p1, tangent2End: p2, radius: rad)
+            p.addArc(tangent1End: p2, tangent2End: p3, radius: rad)
+            p.addArc(tangent1End: p3, tangent2End: p4, radius: rad)
+            p.addArc(tangent1End: p4, tangent2End: p5, radius: rad)
+            p.addArc(tangent1End: p5, tangent2End: p0, radius: rad)
+            p.addArc(tangent1End: p0, tangent2End: p1, radius: rad)
+            p.closeSubpath()
+        }
+    }
+}
+
+struct DiagonalStripes: View {
+    var spacing: CGFloat = 18
+    var body: some View {
+        Canvas { ctx, size in
+            var x = -size.height
+            while x < size.width + size.height {
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x - size.height, y: size.height))
+                ctx.stroke(path, with: .color(HRTheme.stripe), lineWidth: 2)
+                x += spacing
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ChamferCard<Content: View>: View {
+    var fill: Color = HRTheme.card
+    var border: Color = HRTheme.line
+    var cut: CGFloat = HRTheme.chamfer
+    var cornerRadius: CGFloat = 6
+    var striped: Bool = false
+    var padding: CGFloat = 14
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content
+        }
+        .padding(padding)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background {
+            ZStack {
+                fill
+                if striped { DiagonalStripes() }
+            }
+            .clipShape(ChamferShape(cut: cut, cornerRadius: cornerRadius))
+        }
+        .overlay(
+            ChamferShape(cut: cut, cornerRadius: cornerRadius)
+                .inset(by: HRTheme.borderWidth / 2)
+                .stroke(border.opacity(HRTheme.highContrast ? 1.0 : 0.85), lineWidth: HRTheme.borderWidth)
+        )
+    }
+}
+
+struct ChamferButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, danger }
+    var kind: Kind = .secondary
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let bg: Color
+        let fg: Color
+        let stroke: Color
+        switch kind {
+        case .primary:
+            bg = isEnabled ? HRTheme.primaryBg : HRTheme.card2
+            fg = isEnabled ? HRTheme.primaryFg : HRTheme.disabledFg
+            stroke = isEnabled ? HRTheme.accent.opacity(HRTheme.highContrast ? 1.0 : 0.85) : HRTheme.line
+        case .danger:
+            bg = isEnabled ? HRTheme.dangerBg : HRTheme.card2
+            fg = isEnabled ? HRTheme.danger : HRTheme.disabledFg
+            stroke = isEnabled ? HRTheme.danger.opacity(HRTheme.highContrast ? 1.0 : 0.8) : HRTheme.line
+        case .secondary:
+            bg = HRTheme.card2
+            fg = isEnabled ? HRTheme.ink : HRTheme.disabledFg
+            stroke = HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.85)
+        }
+
+        let lw: CGFloat = HRTheme.highContrast ? 1.5 : 1.0
+        let shape = ChamferShape(cut: 7, cornerRadius: 4)
+        return configuration.label
+            .font(.system(size: 12.5, weight: .semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(fg)
+            .background(bg.clipShape(shape))
+            .overlay(shape.inset(by: lw / 2).stroke(stroke, lineWidth: lw))
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+    }
+}
+
+// Appearance selector: System / Light / Dark
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .system: "laptopcomputer"
+        case .light:  "sun.max.fill"
+        case .dark:   "moon.fill"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .system: "System appearance"
+        case .light:  "Light appearance"
+        case .dark:   "Dark appearance"
+        }
+    }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light:  NSAppearance(named: .aqua)
+        case .dark:   NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+struct AppearanceSwitcher: View {
+    @Binding var mode: AppearanceMode
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(AppearanceMode.allCases) { item in
+                let isSelected = mode == item
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        mode = item
+                    }
+                } label: {
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 11.5, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? HRTheme.ink : HRTheme.mute)
+                        .frame(width: 24, height: 22)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(HRTheme.hero)
+                                    .shadow(color: .black.opacity(HRTheme.highContrast ? 0 : 0.18), radius: 1.5, y: 0.5)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(HRTheme.highContrast ? HRTheme.line : Color.clear, lineWidth: 1)
+                                    )
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.label)
+                .accessibilityLabel(item.label)
+            }
+        }
+        .padding(3)
+        .background(HRTheme.card2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.8), lineWidth: HRTheme.borderWidth)
+        )
+    }
+}
+
+// Seamless status pill modeled on zephyrus-companion's LiveBadge.
+// Respects Reduce Motion and switches cleanly between off, watching, ready, and active.
+struct LiveBadge: View {
+    enum Style { case off, ready, installed, active }
+    let style: Style
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    private var color: Color {
+        switch style {
+        case .off:       HRTheme.mute
+        case .ready:     HRTheme.warn
+        case .installed: HRTheme.ok
+        case .active:    HRTheme.ok
+        }
+    }
+
+    private var background: Color {
+        switch style {
+        case .off:       HRTheme.offPillBg
+        case .ready:     HRTheme.warnPillBg
+        case .installed: HRTheme.okPillBg
+        case .active:    HRTheme.okPillBg
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .overlay {
+                    if style == .active {
+                        Circle()
+                            .stroke(color.opacity(pulse ? 0 : 0.65), lineWidth: pulse ? 6 : 0)
+                            .scaleEffect(pulse ? 1.9 : 1)
+                    }
+                }
+            Text(text)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .background(background, in: Capsule())
+        .overlay {
+            if HRTheme.highContrast {
+                Capsule().stroke(color, lineWidth: 1.25)
+            }
+        }
+        .onAppear { startPulse() }
+        .onChange(of: style) { startPulse() }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func startPulse() {
+        pulse = false
+        guard style == .active, !reduceMotion else { return }
+        withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
+            pulse = true
+        }
+    }
+}
+
+// Tabler icon loader (bundled MIT template PNGs in Contents/Resources/IconsPNG/)
+struct TablerIcon: View {
+    let name: String
+    var size: CGFloat = 15
+
+    var body: some View {
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("IconsPNG/\(name).png"),
+           let nsImage = NSImage(contentsOf: url) {
+            Image(nsImage: nsImage)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "square")
+                .font(.system(size: size - 2))
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+// MARK: - Model & ViewModel
+
 struct SystemInfo {
     var osVersion: String = "Unknown"
     var arch: String = "Unknown"
@@ -8,7 +399,22 @@ struct SystemInfo {
     var sipEnabled: Bool? = nil
     var sipRaw: String = "Checking..."
     var dylibInstalled: Bool = false
+    var dylibLoaded: Bool = false
     var persistInstalled: Bool = false
+
+    var badgeStyle: LiveBadge.Style {
+        if dylibLoaded { return .active }
+        if dylibInstalled { return .installed }
+        if sipEnabled == false { return .ready }
+        return .off
+    }
+
+    var statusLabel: String {
+        if dylibLoaded { return "Hub active" }
+        if dylibInstalled { return "Installed" }
+        if sipEnabled == false { return "Ready (SIP off)" }
+        return "Client only"
+    }
 }
 
 @MainActor
@@ -16,10 +422,62 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var info = SystemInfo()
     @Published var output: String = ""
     @Published var persistOnReboot: Bool = false
+    @Published var cleanPersistedOnUninstall: Bool = false
+    @Published var showInstallConfirm: Bool = false
     @Published var isBusy: Bool = false
+    @Published var copiedLog: Bool = false
+    @Published var highContrast: Bool = false
+    @Published var appearanceMode: AppearanceMode = .system {
+        didSet {
+            UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
+            applyAppearance()
+        }
+    }
+
+    private var hcOverride: Bool? = nil
+    private var displayObserver: NSObjectProtocol? = nil
 
     init() {
+        let env = ProcessInfo.processInfo.environment
+        if env["HOMEROOST_HIGH_CONTRAST"] == "1" {
+            hcOverride = true
+        }
+        if env["HOMEROOST_LIGHT_MODE"] == "1" {
+            appearanceMode = .light
+        } else if env["HOMEROOST_DARK_MODE"] == "1" {
+            appearanceMode = .dark
+        } else if let saved = UserDefaults.standard.string(forKey: "appearanceMode"),
+                  let mode = AppearanceMode(rawValue: saved) {
+            appearanceMode = mode
+        }
+        applyContrast()
+        applyAppearance()
+        displayObserver = NotificationCenter.default.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.applyContrast()
+            }
+        }
         refresh()
+    }
+
+    deinit {
+        if let obs = displayObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    func applyAppearance() {
+        NSApp?.appearance = appearanceMode.nsAppearance
+    }
+
+    private func applyContrast() {
+        let effective = hcOverride ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        HRTheme.highContrast = effective
+        highContrast = effective
     }
 
     private func resourceURL(_ subpath: String) -> URL? {
@@ -68,13 +526,24 @@ final class HomeRoostViewModel: ObservableObject {
         next.dylibInstalled = FileManager.default.fileExists(atPath: "/Library/Apple/usr/lib/libhomeroost.dylib")
         let loaderPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/dev.anhpham.homeroost.loader.plist")
         next.persistInstalled = FileManager.default.fileExists(atPath: loaderPath)
-        info = next
 
         if let statusScript = resourceURL("scripts/status.sh") {
             let res = runShell("/bin/bash \(shellQuote(statusScript.path))")
             output = res.text
+            next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
         } else {
             output = "Bundled scripts/status.sh not found."
+        }
+        info = next
+    }
+
+    func copyOutput() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(output, forType: .string)
+        copiedLog = true
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            copiedLog = false
         }
     }
 
@@ -91,9 +560,9 @@ final class HomeRoostViewModel: ObservableObject {
             parts.append(shellQuote(a))
         }
         let command = parts.joined(separator: " ")
-
         let useAdmin = admin
         let actionTitle = title
+
         Task {
             let res = await Task.detached(priority: .userInitiated) { () -> (Int32, String) in
                 let task = Process()
@@ -125,7 +594,8 @@ final class HomeRoostViewModel: ObservableObject {
         }
     }
 
-    func installHub() {
+    func performInstall() {
+        showInstallConfirm = false
         guard let dylibURL = resourceURL("libhomeroost.dylib") else {
             output = "Missing bundled libhomeroost.dylib"
             return
@@ -137,112 +607,481 @@ final class HomeRoostViewModel: ObservableObject {
         args.append(dylibURL.path)
         runAction(title: "Install HomeRoost", admin: true, scriptName: "install.sh", extraArgs: args)
     }
+
+    func performUninstall() {
+        let args = cleanPersistedOnUninstall ? ["--clean-persisted"] : []
+        runAction(title: "Uninstall HomeRoost", admin: true, scriptName: "uninstall.sh", extraArgs: args)
+    }
+}
+
+// MARK: - Views
+
+struct InfoRow: View {
+    let icon: String
+    let label: String
+    let value: String
+    var valueColor: Color = HRTheme.ink
+    var iconColor: Color = HRTheme.mute
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TablerIcon(name: icon, size: 15)
+                .foregroundStyle(iconColor)
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundStyle(HRTheme.mute)
+                .frame(width: 92, alignment: .leading)
+            Text(value)
+                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(valueColor)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct BrandLogoBadge: View {
+    var size: CGFloat = 52
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(HRTheme.logoPlate)
+                .frame(width: size, height: size)
+                .shadow(color: .black.opacity(HRTheme.highContrast ? 0 : 0.22), radius: 4, y: 1.5)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(
+                            HRTheme.highContrast ? HRTheme.logoPlateBorder : HRTheme.logoPlateBorder.opacity(0.45),
+                            lineWidth: HRTheme.highContrast ? 2 : 0.75
+                        )
+                )
+            if let url = Bundle.main.resourceURL?.appendingPathComponent("HomeRoost.icns"),
+               let icon = NSImage(contentsOf: url) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
+                    .scaledToFit()
+                    .frame(width: size - 4, height: size - 4)
+            } else {
+                TablerIcon(name: "home-cog", size: size * 0.56)
+                    .foregroundStyle(HRTheme.brandNightTeal)
+            }
+        }
+    }
+}
+
+struct InstallConfirmSheet: View {
+    @ObservedObject var vm: HomeRoostViewModel
+
+    private var fileCountLabel: String {
+        vm.persistOnReboot ? "4 files" : "2 files"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header (matches main window hero card & seamless pill aesthetic)
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(HRTheme.warnPillBg)
+                        .frame(width: 42, height: 42)
+                        .overlay {
+                            if HRTheme.highContrast {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(HRTheme.accent, lineWidth: 1.5)
+                            }
+                        }
+                    TablerIcon(name: "download", size: 20)
+                        .foregroundStyle(HRTheme.accent)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Confirm Hub Install")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(HRTheme.ink)
+                    Text("Review every file written before entering your admin password.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(HRTheme.heroSub)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(fileCountLabel)
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(HRTheme.mute)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(HRTheme.offPillBg, in: Capsule())
+                    .overlay {
+                        if HRTheme.highContrast {
+                            Capsule().stroke(HRTheme.line, lineWidth: 1.25)
+                        }
+                    }
+            }
+            .padding(14)
+            .background {
+                ZStack {
+                    HRTheme.hero
+                    DiagonalStripes()
+                }
+                .clipShape(ChamferShape(cut: 12, cornerRadius: 6))
+            }
+            .overlay(
+                ChamferShape(cut: 12, cornerRadius: 6)
+                    .inset(by: HRTheme.borderWidth / 2)
+                    .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.85), lineWidth: HRTheme.borderWidth)
+            )
+
+            // File list
+            ChamferCard(cut: 12, cornerRadius: 6, padding: 14) {
+                Text("FILES WRITTEN · NO APPLE SYSTEM FILES MODIFIED")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(HRTheme.mute)
+
+                VStack(spacing: 8) {
+                    fileRow(
+                        icon: "plug-connected",
+                        label: "Hub shim library",
+                        path: "/Library/Apple/usr/lib/libhomeroost.dylib"
+                    )
+                    fileRow(
+                        icon: "home-cog",
+                        label: "LaunchAgent copy (loaded instead of stock)",
+                        path: "/Library/Application Support/homeroost/com.apple.homed.plist"
+                    )
+                    if vm.persistOnReboot {
+                        fileRow(
+                            icon: "refresh",
+                            label: "Reboot loader LaunchAgent (--persist)",
+                            path: "~/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
+                        )
+                        fileRow(
+                            icon: "cpu",
+                            label: "Reload helper script (--persist)",
+                            path: "/Library/Application Support/homeroost/reload_homed.sh"
+                        )
+                    }
+                }
+                .padding(.top, 2)
+            }
+
+            // Reversibility note
+            HStack(alignment: .center, spacing: 9) {
+                TablerIcon(name: "shield-lock", size: 16)
+                    .foregroundStyle(HRTheme.ok)
+                Text("Reversible anytime via Uninstall — restores stock com.apple.homed.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(HRTheme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .background(HRTheme.card2, in: ChamferShape(cut: 10, cornerRadius: 5))
+            .overlay(
+                ChamferShape(cut: 10, cornerRadius: 5)
+                    .inset(by: HRTheme.borderWidth / 2)
+                    .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.75), lineWidth: HRTheme.borderWidth)
+            )
+
+            // Buttons
+            HStack(spacing: 10) {
+                Spacer()
+                Button {
+                    vm.showInstallConfirm = false
+                } label: {
+                    HStack(spacing: 5) {
+                        TablerIcon(name: "x", size: 13)
+                        Text("Cancel")
+                    }
+                }
+                .buttonStyle(ChamferButtonStyle(kind: .secondary))
+
+                Button {
+                    vm.performInstall()
+                } label: {
+                    HStack(spacing: 6) {
+                        TablerIcon(name: "shield-lock", size: 13)
+                        Text("Continue to Admin Prompt")
+                    }
+                }
+                .buttonStyle(ChamferButtonStyle(kind: .primary))
+            }
+        }
+        .padding(18)
+        .frame(width: 608)
+        .background(HRTheme.window)
+        .id(vm.highContrast)
+    }
+
+    private func fileRow(icon: String, label: String, path: String) -> some View {
+        HStack(alignment: .center, spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(HRTheme.hero)
+                    .frame(width: 30, height: 30)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.6), lineWidth: 1)
+                    )
+                TablerIcon(name: icon, size: 15)
+                    .foregroundStyle(HRTheme.accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(HRTheme.mute)
+                Text(path)
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(HRTheme.ink)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HRTheme.card2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(HRTheme.highContrast ? HRTheme.line : HRTheme.line.opacity(0.45), lineWidth: 1)
+        )
+    }
 }
 
 struct ContentView: View {
     @StateObject private var vm = HomeRoostViewModel()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("HomeRoost")
-                        .font(.largeTitle.bold())
-                    Text("Use an always-on spare Mac as an Apple Home hub")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Refresh Status") {
-                    vm.refresh()
-                }
-                .disabled(vm.isBusy)
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            // Hero Header Card (neutral obsidian/slate so the night-teal bird logo pops)
+            ChamferCard(fill: HRTheme.hero, border: HRTheme.line, striped: true, padding: 14) {
+                HStack(spacing: 13) {
+                    BrandLogoBadge(size: 52)
 
-            GroupBox("This Mac") {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Model / Arch").foregroundStyle(.secondary)
-                        Text("\(vm.info.model) (\(vm.info.arch))")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("HomeRoost")
+                            .font(HRTheme.heading(22))
+                            .foregroundStyle(HRTheme.ink)
+                        Text("Use an always-on spare Mac as an Apple Home hub")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(HRTheme.heroSub)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    GridRow {
-                        Text("macOS").foregroundStyle(.secondary)
-                        Text(vm.info.osVersion)
-                    }
-                    GridRow {
-                        Text("SIP Status").foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            Image(systemName: vm.info.sipEnabled == false ? "lock.open.fill" : "lock.fill")
-                                .foregroundStyle(vm.info.sipEnabled == false ? .orange : .green)
-                            Text(vm.info.sipRaw)
+
+                    Spacer(minLength: 10)
+
+                    LiveBadge(style: vm.info.badgeStyle, text: vm.info.statusLabel)
+
+                    AppearanceSwitcher(mode: $vm.appearanceMode)
+
+                    Button {
+                        vm.refresh()
+                    } label: {
+                        HStack(spacing: 5) {
+                            TablerIcon(name: "refresh", size: 13)
+                            Text("Refresh")
                         }
                     }
-                    GridRow {
-                        Text("Hub Library").foregroundStyle(.secondary)
-                        Text(vm.info.dylibInstalled ? "Installed (/Library/Apple/usr/lib/libhomeroost.dylib)" : "Not installed")
+                    .buttonStyle(ChamferButtonStyle(kind: .secondary))
+                    .disabled(vm.isBusy)
+                }
+            }
+
+            // Two-column info + actions
+            HStack(alignment: .top, spacing: 12) {
+                ChamferCard(cut: 12, padding: 14) {
+                    Text("THIS MAC")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(HRTheme.mute)
+                    InfoRow(icon: "cpu", label: "Model / Arch", value: "\(vm.info.model) (\(vm.info.arch))")
+                    InfoRow(icon: "device-desktop", label: "macOS", value: vm.info.osVersion)
+                    InfoRow(
+                        icon: vm.info.sipEnabled == false ? "shield-off" : "shield-lock",
+                        label: "SIP Status",
+                        value: vm.info.sipEnabled == false ? "Disabled" : (vm.info.sipEnabled == true ? "Enabled" : vm.info.sipRaw),
+                        valueColor: vm.info.sipEnabled == false ? HRTheme.warn : HRTheme.ok,
+                        iconColor: vm.info.sipEnabled == false ? HRTheme.warn : HRTheme.ok
+                    )
+                    InfoRow(
+                        icon: "plug-connected",
+                        label: "Hub Library",
+                        value: vm.info.dylibLoaded ? "Loaded in homed" : (vm.info.dylibInstalled ? "Installed (idle)" : "Not installed"),
+                        valueColor: vm.info.dylibLoaded ? HRTheme.ok : HRTheme.ink,
+                        iconColor: vm.info.dylibLoaded ? HRTheme.ok : HRTheme.mute
+                    )
+                }
+                .frame(maxWidth: .infinity)
+
+                ChamferCard(cut: 12, padding: 14) {
+                    Text("ACTIONS")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(HRTheme.mute)
+
+                    let installDisabled = vm.info.sipEnabled != false || vm.isBusy
+                    let uninstallDisabled = vm.isBusy || !vm.info.dylibInstalled
+
+                    Toggle(isOn: $vm.persistOnReboot) {
+                        Text("Restart after reboot (--persist)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.ink)
                     }
+                    .disabled(installDisabled)
+
+                    Toggle(isOn: $vm.cleanPersistedOnUninstall) {
+                        Text("Clean persisted rows on uninstall")
+                            .font(.system(size: 12))
+                            .foregroundStyle(uninstallDisabled ? HRTheme.disabledFg : HRTheme.ink)
+                    }
+                    .disabled(uninstallDisabled)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            vm.showInstallConfirm = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                TablerIcon(name: "download", size: 13)
+                                Text("Install Hub")
+                            }
+                        }
+                        .buttonStyle(ChamferButtonStyle(kind: .primary))
+                        .disabled(installDisabled)
+
+                        Button {
+                            vm.runAction(title: "Back Up", admin: false, scriptName: "backup.sh")
+                        } label: {
+                            HStack(spacing: 5) {
+                                TablerIcon(name: "database-export", size: 13)
+                                Text("Back Up")
+                            }
+                        }
+                        .buttonStyle(ChamferButtonStyle(kind: .secondary))
+                        .disabled(vm.isBusy)
+
+                        Button {
+                            vm.performUninstall()
+                        } label: {
+                            HStack(spacing: 5) {
+                                TablerIcon(name: "trash", size: 13)
+                                Text("Uninstall")
+                            }
+                        }
+                        .buttonStyle(ChamferButtonStyle(kind: .danger))
+                        .disabled(uninstallDisabled)
+                    }
+                    .padding(.top, 2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(6)
+                .frame(maxWidth: .infinity)
             }
 
+            // SIP warning banner (only when SIP is enabled or unknown)
             if vm.info.sipEnabled != false {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("System Integrity Protection (SIP) is enabled on this Mac. HomeRoost requires SIP off on the hub Mac and will not attempt to modify com.apple.homed while SIP is enabled. You can still use this Mac as an Apple Home client.")
-                        .font(.callout)
+                HStack(spacing: 0) {
+                    Rectangle().fill(HRTheme.accent).frame(width: 4)
+                    HStack(alignment: .center, spacing: 10) {
+                        TablerIcon(name: "alert-triangle", size: 17)
+                            .foregroundStyle(HRTheme.warn)
+                        Text("SIP is enabled on this Mac. HomeRoost requires SIP off on the hub Mac and will not modify com.apple.homed here. You can still use this Mac as an Apple Home client.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(HRTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                 }
-                .padding(10)
-                .background(Color.orange.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .background(HRTheme.bannerBg)
+                .clipShape(ChamferShape(cut: 10, cornerRadius: 5))
+                .overlay(
+                    ChamferShape(cut: 10, cornerRadius: 5)
+                        .inset(by: HRTheme.borderWidth / 2)
+                        .stroke(HRTheme.accent.opacity(HRTheme.highContrast ? 1.0 : 0.45), lineWidth: HRTheme.borderWidth)
+                )
             }
 
-            HStack(spacing: 12) {
-                Toggle("Restart after reboot (--persist)", isOn: $vm.persistOnReboot)
-                    .disabled(vm.info.sipEnabled != false || vm.isBusy)
-                Spacer()
-                Button("Back Up") {
-                    vm.runAction(title: "Back Up", admin: false, scriptName: "backup.sh")
+            // Status & Output card
+            ChamferCard(cut: 12, padding: 13) {
+                HStack {
+                    Text("STATUS & OUTPUT")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(HRTheme.mute)
+                    Spacer()
+                    Button {
+                        vm.copyOutput()
+                    } label: {
+                        HStack(spacing: 4) {
+                            TablerIcon(name: vm.copiedLog ? "check" : "copy", size: 13)
+                            Text(vm.copiedLog ? "Copied" : "Copy")
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(vm.copiedLog ? HRTheme.ok : HRTheme.mute)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .disabled(vm.isBusy)
 
-                Button("Uninstall", role: .destructive) {
-                    vm.runAction(title: "Uninstall", admin: true, scriptName: "uninstall.sh")
-                }
-                .disabled(vm.isBusy || !vm.info.dylibInstalled)
-
-                Button("Install Hub") {
-                    vm.installHub()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(vm.isBusy || vm.info.sipEnabled != false)
-            }
-
-            GroupBox("Status & Output") {
                 ScrollView {
                     Text(vm.output.isEmpty ? "No output yet." : vm.output)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .lineSpacing(2)
+                        .foregroundStyle(HRTheme.ink)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(6)
+                        .padding(10)
                 }
-                .frame(minHeight: 190)
+                .frame(maxWidth: .infinity, minHeight: 178, idealHeight: 196, maxHeight: 214)
+                .background(HRTheme.logBg)
+                .clipShape(ChamferShape(cut: 8, cornerRadius: 4))
+                .overlay(
+                    ChamferShape(cut: 8, cornerRadius: 4)
+                        .inset(by: HRTheme.borderWidth / 2)
+                        .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.8), lineWidth: HRTheme.borderWidth)
+                )
             }
 
+            // Footer
             HStack {
-                Text("Unsigned / ad-hoc signed build. Tested on macOS 15.8.x.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Ad-hoc signed universal build (arm64 + x86_64) · Tested on macOS 15.8.x")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(HRTheme.mute)
                 Spacer()
                 if let url = URL(string: "https://github.com/phuanh004/homeroost") {
-                    Link("GitHub", destination: url)
-                        .font(.caption)
+                    Link(destination: url) {
+                        HStack(spacing: 4) {
+                            TablerIcon(name: "brand-github", size: 13)
+                            Text("GitHub")
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(HRTheme.link)
+                    }
                 }
             }
         }
-        .padding(18)
-        .frame(minWidth: 660, minHeight: 490)
+        .padding(16)
+        .frame(width: 796)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(HRTheme.window)
+        .id(vm.highContrast)
+        .sheet(isPresented: $vm.showInstallConfirm) {
+            InstallConfirmSheet(vm: vm)
+        }
+        .onAppear {
+            vm.applyAppearance()
+            let env = ProcessInfo.processInfo.environment
+            if env["HOMEROOST_PREVIEW_PERSIST"] == "1" {
+                vm.persistOnReboot = true
+            }
+            if env["HOMEROOST_PREVIEW_INSTALL_SHEET"] == "1" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    vm.showInstallConfirm = true
+                }
+            }
+        }
     }
 }
 

@@ -33,6 +33,18 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
   <img src="docs/screenshots/automation-tab.png" width="560" alt="The Home app on a Mac with the Automation tab open">
 </p>
 
+<p align="center">
+  <strong>HomeRoost Mac app — Dark & Light themes (SIP enabled client-only safeguard)</strong><br><br>
+  <img src="docs/screenshots/homeroost-app-dark.png" width="420" alt="HomeRoost macOS app in Dark mode showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
+  <img src="docs/screenshots/homeroost-app-light.png" width="420" alt="HomeRoost macOS app in Light mode showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
+</p>
+
+<p align="center">
+  <strong>Pre-install confirmation sheet & drag-to-Applications DMG</strong><br><br>
+  <img src="docs/screenshots/homeroost-app-install-sheet.png" width="420" alt="HomeRoost pre-install confirmation sheet listing every file written before entering the admin password">
+  <img src="docs/screenshots/homeroost-dmg.png" width="420" alt="HomeRoost.dmg Finder window with smooth obsidian theme and drag-to-Applications bays">
+</p>
+
 ## 🎯 Goal
 
 Make an always-on spare Mac act as a stable, reversible Apple Home hub — and reduce how long SIP needs to stay off. The long-term goal is **one-time setup (no ongoing SIP-off requirement)**: our latest live test confirmed that after persisting the linked resident records once, stock unmodified `homed` continued acting as the primary hub across a reboot.
@@ -42,7 +54,7 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub — and r
 - [x] Universal library (`x86_64` + `arm64e`, 26 hooks, `-Wall -Wextra -Werror`) running live on Mac mini M2 (`macOS 15.8.1`).
 - [x] Test suite passing **7/7 scenarios × 33 assertions (231/231)** on macOS 15.8.3 (Xcode 26.3).
 - [x] `scripts/install.sh` uses `/usr/libexec/PlistBuddy` + `plutil -lint` (no `python3` dependency).
-- [x] Native universal SwiftUI Mac app source + `.dmg` build script (`mac-app/build_dmg.sh`).
+- [x] Native universal SwiftUI Mac app (`mac-app/` → `HomeRoost.dmg`) with smooth Chamfer UI, WCAG AAA Dark/Light/High Contrast palettes, System/Light/Dark switcher, Tabler Icons, pre-install confirmation sheet, and custom `dmgbuild` drag-to-Applications installer.
 - [x] StatusKit `Failed to create state domain data from record` error silenced by default (1-byte empty OPACK `ddp` payload; opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
 - [x] Opt-in CoreData/CloudKit resident persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) + verified reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID` / `uninstall.sh --clean-persisted`) clears `No Response`, `Software Update Required`, `?` icon, and `hasCapableResident = NO` on macOS 26.6.2 clients.
 - [x] Post-reboot check: stock unmodified `homed` stayed primary resident with `libhomeroost.dylib` not loaded after persisting once.
