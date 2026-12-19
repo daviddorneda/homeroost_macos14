@@ -55,7 +55,7 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 
 ## 🎯 Goal
 
-Make an always-on spare Mac act as a stable, reversible Apple Home hub — and reduce how long SIP needs to stay off. The long-term goal is **one-time setup (no ongoing SIP-off requirement)**: our latest live test confirmed that after persisting the linked resident records once, stock unmodified `homed` continued acting as the primary hub across a reboot.
+Make an always-on spare Mac act as a stable, reversible Apple Home hub with **one-time setup and no ongoing SIP-off requirement**. **Milestone achieved:** after persisting the linked resident records once, we re-enabled **SIP** on the Mac mini M2 (`macOS 15.8.1`), and stock unmodified `homed` continued acting as the primary hub with live off-LAN control and `hasCapableResident = YES` on macOS 26.6.2.
 
 ## 📊 Progress
 
@@ -66,7 +66,8 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub — and r
 - [x] StatusKit `Failed to create state domain data from record` error silenced by default (1-byte empty OPACK `ddp` payload; opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
 - [x] Opt-in CoreData/CloudKit resident persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) + verified reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID` / `uninstall.sh --clean-persisted`) clears `No Response`, `Software Update Required`, `?` icon, and `hasCapableResident = NO` on macOS 26.6.2 clients.
 - [x] Post-reboot check: stock unmodified `homed` stayed primary resident with `libhomeroost.dylib` not loaded after persisting once.
-- [ ] Verify remote toggle + one automation on stock `homed` after reboot, then test re-enabling SIP on the hub Mac.
+- [x] **One-time setup milestone achieved:** verified live off-LAN control on stock `homed`, re-enabled **SIP** on Mac mini M2 (`macOS 15.8.1`), and confirmed stock `homed` stayed primary resident with `hasCapableResident = YES` and `0 of 1 resident devices unreachable` on macOS 26.6.2.
+- [x] First public GitHub Release (`v0.1.0`) published with universal `libhomeroost.dylib`, `HomeRoost.dmg`, and `SHA256SUMS.txt`.
 - [ ] Avoid the "Teach Siri Your Voice" HomePod banner triggered by the persisted linked accessory.
 - [ ] Test on a real Intel Mac and an M1 Mac, and test `--persist` across a reboot.
 - [ ] Developer ID signing & notarization for distributing `HomeRoost.dmg`.
@@ -75,7 +76,7 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub — and r
 
 | Mac | Chip / Arch | macOS | SIP On | SIP Off |
 | :--- | :--- | :--- | :--- | :--- |
-| Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | Not tested yet (target next check after persistence) | **Verified.** Runs `libhomeroost.dylib` (26 hooks) and persists hub records. Post-reboot stock `homed` (dylib not loaded) stayed primary resident with `0 of 1 resident devices unreachable` and `hasCapableResident = YES` on macOS 26.6.2. |
+| Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | **Verified (post-persistence).** Stock unmodified `homed` stayed primary resident (`isPrimary: YES`, `Primary resident status changed to 1`) after re-enabling SIP; macOS 26.6.2 client confirmed `hasCapableResident = YES`, `isAutomatable:1`, `0 of 1 resident devices unreachable`. | **Verified (one-time setup).** Runs `libhomeroost.dylib` (26 hooks) to persist hub records; live off-LAN control verified on stock `homed` before re-enabling SIP. |
 | ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified (build & client).** Stock `homed` runs cleanly; builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (231/231 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
 | MacBook Air (`Mac14,15`) | Apple M2 (`arm64`) | 26.6.2 | **Verified (client-only).** Stock `homed` runs cleanly; `HomeRoost.dmg` mounts, passes `codesign`, and disables Install Hub. Sees persisted hub as Apple TV with `hasCapableResident = YES` (no `"Software Update Required"`, no `"No Response"`). | Not tested (main laptop, left SIP on). |
 
