@@ -25,7 +25,7 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 
 <p align="center">
   <strong>The Mac mini listed as the home hub</strong><br><br>
-  <img src="docs/screenshots/home-hub.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists Default Room Mac mini with the Apple TV icon and no errors.">
+  <img src="docs/screenshots/home-hub-connected.png" width="560" alt="Home Settings in the Home app. Under Home Hub it lists Default Room Mac mini with the Apple TV icon and no errors.">
 </p>
 
 <p align="center">
