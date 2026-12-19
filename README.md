@@ -35,12 +35,12 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 
 <p align="center">
   <strong>HomeRoost Mac app</strong><br><br>
-  <img src="docs/screenshots/homeroost-app-dark.png" width="600" alt="HomeRoost macOS app showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
+  <img src="docs/screenshots/homeroost-app-dark.png" width="560" alt="HomeRoost macOS app showing smooth chamfer cards, seamless Client only badge, System/Light/Dark switcher, SIP warning banner, and live homed status output">
 </p>
 
 <p align="center">
-  <strong>Drag-to-Applications DMG</strong><br><br>
-  <img src="docs/screenshots/homeroost-dmg.png" width="520" alt="HomeRoost.dmg Finder window with smooth obsidian theme and drag-to-Applications bays">
+  <strong>Pre-install confirmation sheet</strong><br><br>
+  <img src="docs/screenshots/homeroost-app-install-sheet.png" width="560" alt="HomeRoost pre-install confirmation sheet listing every file written before entering the admin password">
 </p>
 
 ## 🧭 App walkthrough
@@ -83,8 +83,7 @@ No real Intel Mac has been tested yet. Other macOS versions are untested. Starti
 
 ### ⚠️ Known issues
 
-- **Without `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`:** the Home app on macOS 26 shows the hub as "Software Update Required" (and macOS 15 may show "No Response" in the menu) because unmodified clients receive no linked accessory / `rawCapabilities`.
-- **With `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`:** Apple Home may show a "Teach Siri Your Voice" HomePod banner on the dashboard.
+- **HomePod Siri banner:** With `HOMEROOST_PERSIST_RESIDENT_HOME_UUID` enabled, Apple Home may show a "Teach Siri Your Voice" banner on the dashboard. (The earlier "Software Update Required" / "No Response" issue is **solved** when persistence is enabled; in-memory-only mode intentionally skips CoreData writes unless opted in.)
 
 ## 🚀 Quick start
 
