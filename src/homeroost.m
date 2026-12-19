@@ -35,6 +35,12 @@ static id (*gOrigDeviceCapabilities)(id, SEL) = NULL;
 static id (*gOrigProductInfo)(id, SEL) = NULL;
 static id (*gOrigCreateCurrentResidentCapabilities)(id, SEL) = NULL;
 static void (*gOrigAddCurrentResidentDeviceToHomes)(id, SEL, id) = NULL;
+static id (*gOrigHKVersionCurrent)(id, SEL) = NULL;
+static id (*gOrigDomainDataPairsPayload)(id, SEL) = NULL;
+static id gOverriddenHKVersion = nil;
+static dispatch_once_t gHKVersionOverrideOnce;
+static NSDictionary *gEmptyDDPPayload = nil;
+static dispatch_once_t gEmptyDDPPayloadOnce;
 
 typedef BOOL (*BoolIMP)(id, SEL);
 typedef BOOL (*BundleLoadErrIMP)(id, SEL, NSError *__autoreleasing *);
@@ -473,6 +479,56 @@ static void hook_roarV3_updatePrimaryResident(id self, SEL _cmd, id uuid, NSUInt
     }
 }
 
+static id hook_homeKitVersion_currentVersion(id self, SEL _cmd) {
+    id orig = gOrigHKVersionCurrent ? gOrigHKVersionCurrent(self, _cmd) : nil;
+    if (hk_is_user_disabled()) {
+        return orig;
+    }
+    const char *verEnv = getenv("HOMEROOST_HK_VERSION");
+    if (!verEnv || verEnv[0] == '\0') {
+        return orig;
+    }
+    dispatch_once(&gHKVersionOverrideOnce, ^{
+        NSString *verStr = [NSString stringWithUTF8String:verEnv];
+        SEL initSel = sel_registerName("initWithVersionString:");
+        id allocVer = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("alloc"));
+        if (allocVer && [allocVer respondsToSelector:initSel]) {
+            gOverriddenHKVersion = ((id (*)(id, SEL, id))objc_msgSend)(allocVer, initSel, verStr);
+            os_log(hk_log(), "[homeroost] +[HMDHomeKitVersion currentVersion] overridden (experimental) -> %{public}@", gOverriddenHKVersion);
+        }
+    });
+    return gOverriddenHKVersion ? gOverriddenHKVersion : orig;
+}
+
+static id hook_statusChannel_domainDataPairsPayload(id self, SEL _cmd) {
+    id orig = gOrigDomainDataPairsPayload ? gOrigDomainDataPairsPayload(self, _cmd) : nil;
+    if (orig != nil || hk_is_user_disabled()) {
+        return orig;
+    }
+    const char *fixEnv = getenv("HOMEROOST_FIX_STATUSKIT_DDP");
+    if (!fixEnv || strcmp(fixEnv, "1") != 0) {
+        return orig;
+    }
+    dispatch_once(&gEmptyDDPPayloadOnce, ^{
+        typedef CFDataRef (*OPACKEncoderFn)(CFTypeRef, uint32_t, int *);
+        void *cu = dlopen("/System/Library/PrivateFrameworks/CoreUtils.framework/CoreUtils", RTLD_LAZY);
+        OPACKEncoderFn encoder = cu ? (OPACKEncoderFn)dlsym(cu, "OPACKEncoderCreateData") : NULL;
+        if (encoder) {
+            int err = 0;
+            CFDataRef cfData = encoder((__bridge CFTypeRef)@{}, 8 /* kOPACKFlagsNone / HMD default */, &err);
+            if (cfData && err == 0) {
+                NSData *data = CFBridgingRelease(cfData);
+                gEmptyDDPPayload = @{@"ddp": data};
+                os_log(hk_log(), "[homeroost] built empty OPACK ddp payload (%lu bytes) for StatusKit", (unsigned long)data.length);
+            } else if (cfData) {
+                CFRelease(cfData);
+                os_log_error(hk_log(), "[homeroost] OPACKEncoderCreateData failed (err=%d)", err);
+            }
+        }
+    });
+    return gEmptyDDPPayload ? gEmptyDDPPayload : orig;
+}
+
 static BOOL hk_swizzle_instance(Class cls, const char *selName, IMP replacement, IMP *outOrig) {
     if (!cls) return NO;
     SEL sel = sel_registerName(selName);
@@ -555,6 +611,12 @@ static void hk_install_hooks_if_ready(void) {
         Class roarV3Cls = objc_getClass("HMDResidentDeviceManagerRoarV3");
         if (hk_swizzle_instance(roarV3Cls, "_startActingAsResident", (IMP)hook_roarV3_startActingAsResident, (IMP *)&gOrigStartActingAsResident)) hooked++;
         if (hk_swizzle_instance(roarV3Cls, "updatePrimaryResidentWithUUID:actions:", (IMP)hook_roarV3_updatePrimaryResident, (IMP *)&gOrigUpdatePrimaryResident)) hooked++;
+
+        Class hkVerCls = objc_getClass("HMDHomeKitVersion");
+        if (hk_swizzle_class(hkVerCls, "currentVersion", (IMP)hook_homeKitVersion_currentVersion, (IMP *)&gOrigHKVersionCurrent)) hooked++;
+
+        Class statusChanCls = objc_getClass("HMDResidentStatusChannel");
+        if (hk_swizzle_instance(statusChanCls, "domainDataPairsPayload", (IMP)hook_statusChannel_domainDataPairsPayload, (IMP *)&gOrigDomainDataPairsPayload)) hooked++;
 
         os_log(hk_log(), "[homeroost] installed %d hooks in pid=%d (%{public}s)", hooked, getpid(), getprogname());
     });

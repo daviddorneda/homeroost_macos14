@@ -43,18 +43,20 @@ $(BUILD_DIR)/test_shim_arm64e: $(TEST_SRC) | $(BUILD_DIR)
 	codesign -f -s - --timestamp=none $@
 
 test: universal $(BUILD_DIR)/test_shim
-	@echo "--- [1/6] Pure baseline (no dylib) ---"
+	@echo "--- [1/7] Pure baseline (no dylib) ---"
 	./$(BUILD_DIR)/test_shim
-	@echo "--- [2/6] Non-target process guard (dylib inserted without HOMEROOST_TEST_MODE) ---"
+	@echo "--- [2/7] Non-target process guard (dylib inserted without HOMEROOST_TEST_MODE) ---"
 	DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim --expect-baseline
-	@echo "--- [3/6] Kill-switch (HOMEROOST_DISABLE=1) ---"
+	@echo "--- [3/7] Kill-switch (HOMEROOST_DISABLE=1) ---"
 	HOMEROOST_TEST_MODE=1 HOMEROOST_DISABLE=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
-	@echo "--- [4/6] Full injected (dlopen) ---"
+	@echo "--- [4/7] Full injected (dlopen) ---"
 	HOMEROOST_TEST_MODE=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
-	@echo "--- [5/6] Matter opt-out (HOMEROOST_DISABLE_MATTER=1) ---"
+	@echo "--- [5/7] Matter opt-out (HOMEROOST_DISABLE_MATTER=1) ---"
 	HOMEROOST_TEST_MODE=1 HOMEROOST_DISABLE_MATTER=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
-	@echo "--- [6/6] NSBundle late-load path (--load-via-bundle) ---"
+	@echo "--- [6/7] NSBundle late-load path (--load-via-bundle) ---"
 	HOMEROOST_TEST_MODE=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim --load-via-bundle
+	@echo "--- [7/7] Experimental version/ddp opt-in flags ---"
+	HOMEROOST_TEST_MODE=1 HOMEROOST_HK_VERSION=13.4 HOMEROOST_FIX_STATUSKIT_DDP=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
 
 test_arm64e: universal $(BUILD_DIR)/test_shim_arm64e
 	@echo "Built $(BUILD_DIR)/test_shim_arm64e for Apple Silicon testing"

@@ -225,6 +225,23 @@ int main(int argc, const char *argv[]) {
         check_hook_binding("HMDDefaultResidentDeviceManagerRoarBackingStore", "findResidents:outHasResidents:", expectInjected);
         check_hook_binding("HMDHome", "setHomeHubState:", expectInjected);
         check_hook_binding("HMDResidentDeviceManagerRoarV3", "_startActingAsResident", expectInjected);
+        check_hook_binding("HMDResidentStatusChannel", "domainDataPairsPayload", expectInjected);
+
+        // Edge case 8: optional HMDHomeKitVersion override (HOMEROOST_HK_VERSION)
+        Class hkVerCls = objc_getClass("HMDHomeKitVersion");
+        if (hkVerCls) {
+            id curVer = call_id(hkVerCls, "currentVersion");
+            id verStr = curVer ? call_id(curVer, "versionString") : nil;
+            const char *hkVerEnv = getenv("HOMEROOST_HK_VERSION");
+            if (expectInjected && hkVerEnv && hkVerEnv[0] != '\0') {
+                NSString *expected = [NSString stringWithUTF8String:hkVerEnv];
+                check_bool("HMDHomeKitVersion.currentVersion matches HOMEROOST_HK_VERSION",
+                           [verStr isEqualToString:expected], YES);
+            } else {
+                check_bool("HMDHomeKitVersion.currentVersion non-empty stock",
+                           ([verStr isKindOfClass:[NSString class]] && [(NSString *)verStr length] > 0), YES);
+            }
+        }
 
         if (gFailures > 0) {
             fprintf(stderr, "FAILED: %d assertion(s) failed\n", gFailures);
