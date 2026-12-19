@@ -56,7 +56,7 @@ test: universal $(BUILD_DIR)/test_shim
 	@echo "--- [6/7] NSBundle late-load path (--load-via-bundle) ---"
 	HOMEROOST_TEST_MODE=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim --load-via-bundle
 	@echo "--- [7/7] Experimental version/ddp opt-in flags ---"
-	HOMEROOST_TEST_MODE=1 HOMEROOST_HK_VERSION=13.4 HOMEROOST_FIX_STATUSKIT_DDP=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
+	HOMEROOST_TEST_MODE=1 HOMEROOST_HK_VERSION=13.4 HOMEROOST_DISABLE_DDP_FIX=1 DYLD_INSERT_LIBRARIES=$(CURDIR)/$(BUILD_DIR)/libhomeroost.dylib ./$(BUILD_DIR)/test_shim
 
 test_arm64e: universal $(BUILD_DIR)/test_shim_arm64e
 	@echo "Built $(BUILD_DIR)/test_shim_arm64e for Apple Silicon testing"

@@ -333,10 +333,237 @@ static void hook_homeManager_addCurrentResidentDeviceToHomes(id self, SEL _cmd, 
     }
 }
 
+static void hk_safe_set_kvc(id obj, NSString *key, id val) {
+    if (!obj || !key || !val) return;
+    @try {
+        [obj setValue:val forKey:key];
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] setValue:forKey:%{public}@ failed: %{public}@", key, ex);
+    }
+}
+
+static BOOL hk_env_matches_home(const char *envName, NSString *homeUUIDStr, BOOL allowAll) {
+    const char *env = getenv(envName);
+    if (!env || env[0] == '\0' || !homeUUIDStr) return NO;
+    NSString *target = [NSString stringWithUTF8String:env];
+    if (allowAll && [target caseInsensitiveCompare:@"ALL"] == NSOrderedSame) {
+        return YES;
+    }
+    return [target caseInsensitiveCompare:homeUUIDStr] == NSOrderedSame;
+}
+
+static void hk_sync_persisted_resident_if_enabled(id home, id currentDevice, NSData *rawCapData, NSString *devName) {
+    if (!home || !currentDevice || hk_is_user_disabled()) return;
+
+    SEL uuidSel = sel_registerName("uuid");
+    NSUUID *homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
+    if (![homeUUID isKindOfClass:[NSUUID class]]) return;
+    NSString *homeUUIDStr = [homeUUID UUIDString];
+
+    BOOL doRemove = hk_env_matches_home("HOMEROOST_REMOVE_PERSISTED_HOME_UUID", homeUUIDStr, YES);
+    BOOL doPersist = !doRemove && hk_env_matches_home("HOMEROOST_PERSIST_RESIDENT_HOME_UUID", homeUUIDStr, YES);
+    if (!doRemove && !doPersist) return;
+
+    static NSMutableSet<NSString *> *sProcessedHomes = nil;
+    static dispatch_once_t sSetOnce;
+    dispatch_once(&sSetOnce, ^{
+        sProcessedHomes = [NSMutableSet set];
+    });
+    @synchronized (sProcessedHomes) {
+        if ([sProcessedHomes containsObject:homeUUIDStr]) {
+            return;
+        }
+        [sProcessedHomes addObject:homeUUIDStr];
+    }
+
+    Class rdCls = objc_getClass("HMDResidentDevice");
+    Class hmcCtxCls = objc_getClass("HMCContext");
+    if (!rdCls || !hmcCtxCls) return;
+
+    SEL identSel = sel_registerName("identifier");
+    NSUUID *devUUID = [currentDevice respondsToSelector:identSel] ? ((id (*)(id, SEL))objc_msgSend)(currentDevice, identSel) : nil;
+    SEL deriveSel = sel_registerName("deriveUUIDFromHomeUUID:deviceUUID:");
+    if (!devUUID || ![rdCls respondsToSelector:deriveSel]) return;
+
+    NSUUID *residentUUID = ((id (*)(id, SEL, id, id))objc_msgSend)((id)rdCls, deriveSel, homeUUID, devUUID);
+    NSUUID *accessoryUUID = ((id (*)(id, SEL, id, id))objc_msgSend)((id)rdCls, deriveSel, residentUUID, devUUID);
+    if (!residentUUID || !accessoryUUID) return;
+
+    SEL bsSel = sel_registerName("backingStore");
+    id backingStore = [home respondsToSelector:bsSel] ? ((id (*)(id, SEL))objc_msgSend)(home, bsSel) : nil;
+    SEL ctxSel = sel_registerName("context");
+    id ctx = (backingStore && [backingStore respondsToSelector:ctxSel]) ? ((id (*)(id, SEL))objc_msgSend)(backingStore, ctxSel) : nil;
+    SEL syncBlockSel = sel_registerName("unsafeSynchronousBlock:");
+    if (!ctx || ![ctx respondsToSelector:syncBlockSel]) {
+        os_log_error(hk_log(), "[homeroost] persist helper: backingStore context unavailable for home %{public}@", homeUUIDStr);
+        return;
+    }
+
+    void (^workBlock)(void) = ^{
+        @try {
+            SEL findHomeSel = sel_registerName("findHomeWithModelID:");
+            id mkfHome = [hmcCtxCls respondsToSelector:findHomeSel]
+                ? ((id (*)(id, SEL, id))objc_msgSend)((id)hmcCtxCls, findHomeSel, homeUUID)
+                : nil;
+            if (!mkfHome) {
+                os_log_error(hk_log(), "[homeroost] persist helper: MKFHome not found for %{public}@", homeUUIDStr);
+                return;
+            }
+
+            if (doRemove) {
+                int removed = 0;
+                SEL resSel = sel_registerName("residents");
+                id residents = [mkfHome respondsToSelector:resSel] ? ((id (*)(id, SEL))objc_msgSend)(mkfHome, resSel) : nil;
+                for (id r in [residents copy]) {
+                    NSUUID *mid = [r valueForKey:@"modelID"];
+                    if ([mid isEqual:residentUUID]) {
+                        SEL delSel = sel_registerName("deleteObject:");
+                        if ([ctx respondsToSelector:delSel]) {
+                            ((void (*)(id, SEL, id))objc_msgSend)(ctx, delSel, r);
+                            removed++;
+                        }
+                    }
+                }
+                SEL accSel = sel_registerName("accessories");
+                id accessories = [mkfHome respondsToSelector:accSel] ? ((id (*)(id, SEL))objc_msgSend)(mkfHome, accSel) : nil;
+                for (id a in [accessories copy]) {
+                    NSUUID *mid = [a valueForKey:@"modelID"];
+                    if ([mid isEqual:accessoryUUID]) {
+                        SEL delSel = sel_registerName("deleteObject:");
+                        if ([ctx respondsToSelector:delSel]) {
+                            ((void (*)(id, SEL, id))objc_msgSend)(ctx, delSel, a);
+                            removed++;
+                        }
+                    }
+                }
+                NSError *saveErr = nil;
+                BOOL saved = NO;
+                SEL saveErrSel = sel_registerName("save:");
+                SEL saveNoArgSel = sel_registerName("save");
+                if ([ctx respondsToSelector:saveErrSel]) {
+                    saved = ((BOOL (*)(id, SEL, NSError *__autoreleasing *))objc_msgSend)(ctx, saveErrSel, &saveErr);
+                } else if ([ctx respondsToSelector:saveNoArgSel]) {
+                    saved = ((BOOL (*)(id, SEL))objc_msgSend)(ctx, saveNoArgSel);
+                }
+                os_log(hk_log(), "[homeroost] persist helper REMOVED %d object(s) for home %{public}@ saved=%d err=%{public}@",
+                       removed, homeUUIDStr, saved, saveErr);
+                return;
+            }
+
+            // Persist / update MKFAppleMediaAccessory + MKFResident linked 1-to-1
+            SEL matAccSel = sel_registerName("materializeOrCreateAccessoriesRelationOfTypeAppleMediaAccessoryWithModelID:createdNew:");
+            SEL matResSel = sel_registerName("materializeOrCreateResidentsRelationWithModelID:createdNew:");
+            if (![mkfHome respondsToSelector:matAccSel] || ![mkfHome respondsToSelector:matResSel]) {
+                os_log_error(hk_log(), "[homeroost] persist helper: materializeOrCreate selectors missing on MKFHome");
+                return;
+            }
+
+            BOOL accCreated = NO;
+            BOOL resCreated = NO;
+            id mkfAcc = ((id (*)(id, SEL, id, BOOL *))objc_msgSend)(mkfHome, matAccSel, accessoryUUID, &accCreated);
+            id mkfRes = ((id (*)(id, SEL, id, BOOL *))objc_msgSend)(mkfHome, matResSel, residentUUID, &resCreated);
+            if (!mkfAcc || !mkfRes) {
+                os_log_error(hk_log(), "[homeroost] persist helper: failed materializing acc=%{public}@ res=%{public}@", mkfAcc, mkfRes);
+                return;
+            }
+
+            const char *verEnv = getenv("HOMEROOST_SPOOF_VERSION");
+            NSString *verStr = (verEnv && verEnv[0] != '\0') ? [NSString stringWithUTF8String:verEnv] : @"18.5";
+            id swVer = nil;
+            Class swVerCls = objc_getClass("HMFSoftwareVersion");
+            if (swVerCls) {
+                id allocVer = ((id (*)(id, SEL))objc_msgSend)((id)swVerCls, sel_registerName("alloc"));
+                SEL initVerSel = sel_registerName("initWithVersionString:");
+                if (allocVer && [allocVer respondsToSelector:initVerSel]) {
+                    swVer = ((id (*)(id, SEL, id))objc_msgSend)(allocVer, initVerSel, verStr);
+                }
+            }
+
+            SEL idsIdSel = sel_registerName("idsIdentifier");
+            id idsIdentifier = [currentDevice respondsToSelector:idsIdSel] ? ((id (*)(id, SEL))objc_msgSend)(currentDevice, idsIdSel) : nil;
+            SEL destSel = sel_registerName("remoteDestinationString");
+            id idsDestination = [currentDevice respondsToSelector:destSel] ? ((id (*)(id, SEL))objc_msgSend)(currentDevice, destSel) : nil;
+
+            id room = nil;
+            SEL defRoomSel = sel_registerName("defaultRoom");
+            if ([mkfHome respondsToSelector:defRoomSel]) {
+                room = ((id (*)(id, SEL))objc_msgSend)(mkfHome, defRoomSel);
+            }
+            if (!room) {
+                SEL roomsSel = sel_registerName("rooms");
+                id rooms = [mkfHome respondsToSelector:roomsSel] ? ((id (*)(id, SEL))objc_msgSend)(mkfHome, roomsSel) : nil;
+                if ([rooms respondsToSelector:@selector(firstObject)]) {
+                    room = [rooms firstObject];
+                }
+            }
+
+            NSDate *now = [NSDate date];
+            hk_safe_set_kvc(mkfAcc, @"identifier", [accessoryUUID UUIDString]);
+            hk_safe_set_kvc(mkfAcc, @"providedName", devName);
+            hk_safe_set_kvc(mkfAcc, @"configuredName", devName);
+            hk_safe_set_kvc(mkfAcc, @"manufacturer", @"Apple Inc.");
+            hk_safe_set_kvc(mkfAcc, @"initialManufacturer", @"Apple Inc.");
+            hk_safe_set_kvc(mkfAcc, @"model", @"MQD22LL/A");
+            hk_safe_set_kvc(mkfAcc, @"initialModel", @"MQD22LL/A");
+            hk_safe_set_kvc(mkfAcc, @"accessoryCategory", @24);
+            hk_safe_set_kvc(mkfAcc, @"initialCategoryIdentifier", @24);
+            hk_safe_set_kvc(mkfAcc, @"firmwareVersion", verStr);
+            hk_safe_set_kvc(mkfAcc, @"softwareVersion", swVer);
+            hk_safe_set_kvc(mkfAcc, @"idsIdentifier", idsIdentifier);
+            hk_safe_set_kvc(mkfAcc, @"idsDestination", idsDestination);
+            hk_safe_set_kvc(mkfAcc, @"accessoryCapabilities", rawCapData);
+            hk_safe_set_kvc(mkfAcc, @"room", room);
+            hk_safe_set_kvc(mkfAcc, @"writerTimestamp", now);
+
+            hk_safe_set_kvc(mkfRes, @"name", devName);
+            hk_safe_set_kvc(mkfRes, @"idsIdentifier", idsIdentifier);
+            hk_safe_set_kvc(mkfRes, @"idsDestination", idsDestination);
+            hk_safe_set_kvc(mkfRes, @"residentCapabilities", rawCapData);
+            hk_safe_set_kvc(mkfRes, @"reachable", @YES);
+            hk_safe_set_kvc(mkfRes, @"appleMediaAccessory", mkfAcc);
+            hk_safe_set_kvc(mkfRes, @"writerTimestamp", now);
+            hk_safe_set_kvc(mkfAcc, @"resident", mkfRes);
+
+            NSError *saveErr = nil;
+            BOOL saved = NO;
+            SEL saveErrSel = sel_registerName("save:");
+            SEL saveNoArgSel = sel_registerName("save");
+            if ([ctx respondsToSelector:saveErrSel]) {
+                saved = ((BOOL (*)(id, SEL, NSError *__autoreleasing *))objc_msgSend)(ctx, saveErrSel, &saveErr);
+            } else if ([ctx respondsToSelector:saveNoArgSel]) {
+                saved = ((BOOL (*)(id, SEL))objc_msgSend)(ctx, saveNoArgSel);
+            }
+            os_log(hk_log(),
+                   "[homeroost] persist helper saved=%d home=%{public}@ accCreated=%d resCreated=%d capBytes=%lu err=%{public}@",
+                   saved, homeUUIDStr, accCreated, resCreated,
+                   (unsigned long)(rawCapData ? rawCapData.length : 0), saveErr);
+        } @catch (NSException *ex) {
+            os_log_error(hk_log(), "[homeroost] persist helper exception: %{public}@", ex);
+        }
+    };
+
+    ((void (*)(id, SEL, void (^)(void)))objc_msgSend)(ctx, syncBlockSel, workBlock);
+}
+
 static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id currentDevice, BOOL *outHasResidents) {
     NSArray *orig = gOrigFindResidents ? gOrigFindResidents(self, _cmd, currentDevice, outHasResidents) : @[];
     if (hk_is_user_disabled() || !currentDevice) {
         return orig;
+    }
+
+    id home = nil;
+    SEL homeSel = sel_registerName("home");
+    if ([self respondsToSelector:homeSel]) {
+        home = ((id (*)(id, SEL))objc_msgSend)(self, homeSel);
+    }
+    if (!home || !hk_bool_msg(home, "isOwnerUser")) {
+        return orig;
+    }
+
+    // Handle explicit removal even if orig already contains a persisted resident
+    const char *removeEnv = getenv("HOMEROOST_REMOVE_PERSISTED_HOME_UUID");
+    if (removeEnv && removeEnv[0] != '\0') {
+        hk_sync_persisted_resident_if_enabled(home, currentDevice, nil, @"Mac mini");
     }
 
     const char *allHomesEnv = getenv("HOMEROOST_ALL_HOMES");
@@ -352,15 +579,6 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
         if (hk_bool_msg(r, "isCurrentDevice")) {
             return orig;
         }
-    }
-
-    id home = nil;
-    SEL homeSel = sel_registerName("home");
-    if ([self respondsToSelector:homeSel]) {
-        home = ((id (*)(id, SEL))objc_msgSend)(self, homeSel);
-    }
-    if (!home || !hk_bool_msg(home, "isOwnerUser")) {
-        return orig;
     }
 
     NSData *rawCapData = nil;
@@ -389,6 +607,9 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
             devName = n;
         }
     }
+
+    // Opt-in CoreData/CloudKit persistence for a targeted home UUID
+    hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
 
     Class rdCls = objc_getClass("HMDResidentDevice");
     if (!rdCls) {
@@ -502,11 +723,11 @@ static id hook_homeKitVersion_currentVersion(id self, SEL _cmd) {
 
 static id hook_statusChannel_domainDataPairsPayload(id self, SEL _cmd) {
     id orig = gOrigDomainDataPairsPayload ? gOrigDomainDataPairsPayload(self, _cmd) : nil;
-    if (orig != nil || hk_is_user_disabled()) {
+    if (([orig isKindOfClass:[NSDictionary class]] && [(NSDictionary *)orig count] > 0) || hk_is_user_disabled()) {
         return orig;
     }
-    const char *fixEnv = getenv("HOMEROOST_FIX_STATUSKIT_DDP");
-    if (!fixEnv || strcmp(fixEnv, "1") != 0) {
+    const char *disableFix = getenv("HOMEROOST_DISABLE_DDP_FIX");
+    if (disableFix && strcmp(disableFix, "1") == 0) {
         return orig;
     }
     dispatch_once(&gEmptyDDPPayloadOnce, ^{
@@ -515,7 +736,7 @@ static id hook_statusChannel_domainDataPairsPayload(id self, SEL _cmd) {
         OPACKEncoderFn encoder = cu ? (OPACKEncoderFn)dlsym(cu, "OPACKEncoderCreateData") : NULL;
         if (encoder) {
             int err = 0;
-            CFDataRef cfData = encoder((__bridge CFTypeRef)@{}, 8 /* kOPACKFlagsNone / HMD default */, &err);
+            CFDataRef cfData = encoder((__bridge CFTypeRef)@{}, 8, &err);
             if (cfData && err == 0) {
                 NSData *data = CFBridgingRelease(cfData);
                 gEmptyDDPPayload = @{@"ddp": data};

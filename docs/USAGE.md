@@ -34,7 +34,9 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
 | `HOMEROOST_DISABLE_MATTER=1` | unset (`0`) | Leave `supportsNativeMatter` at macOS stock `NO` while keeping all other hub capabilities enabled. |
 | `HOMEROOST_SPOOF_VERSION=X.Y` | `18.5` | Override the software version string reported in the scoped Apple TV `HMFProductInfo` (experimental; default `18.5`). |
 | `HOMEROOST_HK_VERSION=X.Y` | unset | Experimental: override `+[HMDHomeKitVersion currentVersion]` (e.g., `13.4`) to test client version gates. Leave unset for stock macOS 15.8.x `12.5`. |
-| `HOMEROOST_FIX_STATUSKIT_DDP=1` | unset (`0`) | Experimental: return an empty OPACK `ddp` dictionary when `domainDataPairsPayload` is empty to silence StatusKit's `Failed to create state domain data from record` log. |
+| `HOMEROOST_DISABLE_DDP_FIX=1` | unset (`0`) | Opt out of returning an empty OPACK `ddp` dictionary when `domainDataPairsPayload` is empty (enabled by default to silence StatusKit's `Failed to create state domain data from record` log). |
+| `HOMEROOST_PERSIST_RESIDENT_HOME_UUID=<UUID\|ALL>` | unset | Experimental: persist a linked `MKFAppleMediaAccessory` + `MKFResident` record into CoreData/CloudKit for the specified home UUID so unmodified remote clients receive `rawCapabilities` (`supportsResidentSelection`). |
+| `HOMEROOST_REMOVE_PERSISTED_HOME_UUID=<UUID\|ALL>` | unset | Experimental: cleanly remove the persisted `MKFResident` + `MKFAppleMediaAccessory` records created by `HOMEROOST_PERSIST_RESIDENT_HOME_UUID` for the specified home UUID. |
 | `HOMEROOST_DISABLE=1` | unset (`0`) | Disable all hooks at `homed` startup without uninstalling files. |
 | `/tmp/homeroost.disable` | absent | File-based kill-switch: if present, skips all hooks on next `homed` launch (no `sudo` required). |
 | `defaults write com.apple.homed HomeRoostDisabled -bool YES` | `NO` | Per-user defaults kill-switch for `residentEnabledState` / `isResidentEnabled` / `findResidents`. |
