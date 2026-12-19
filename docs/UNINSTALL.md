@@ -8,6 +8,12 @@ Run `uninstall.sh` on the target Mac:
 ./scripts/uninstall.sh
 ```
 
+If you used `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`, pass `--clean-persisted` to delete the persisted `MKFResident` and `MKFAppleMediaAccessory` records from CoreData/CloudKit before restoring stock `homed`:
+
+```bash
+./scripts/uninstall.sh --clean-persisted
+```
+
 What it does:
 1. Unloads and deletes `~/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist` (if `--persist` was installed).
 2. Unloads `/Library/Application Support/homeroost/com.apple.homed.plist`.
