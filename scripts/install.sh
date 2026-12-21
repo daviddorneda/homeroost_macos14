@@ -61,6 +61,7 @@ launchctl bootout "gui/${UID_NUM}" "${OVERRIDE_PLIST}" 2>/dev/null || true
 sleep 1
 launchctl bootstrap "gui/${UID_NUM}" "${OVERRIDE_PLIST}"
 launchctl kickstart -k "gui/${UID_NUM}/com.apple.homed"
+launchctl print "gui/${UID_NUM}/com.apple.homed" 2>&1 | grep -E "^\s*(path|pid) =|DYLD_INSERT_LIBRARIES" || true
 
 if [[ "$PERSIST" -eq 1 ]]; then
   LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"

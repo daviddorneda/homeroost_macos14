@@ -44,6 +44,7 @@ resolve_target_user() {
   TARGET_UID="$uid"
   TARGET_USER="$name"
   TARGET_HOME="$home"
+  echo "[homeroost] Target user: ${TARGET_USER} (uid ${TARGET_UID}, gui/${TARGET_UID}); running as uid $(id -u)"
 }
 
 # Runs a command as the target user, with sudo only when the script runs as root.
