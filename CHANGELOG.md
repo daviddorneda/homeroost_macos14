@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed Install Hub in the app doing nothing (#7): the admin prompt ran the scripts as root, so they restarted root's `homed` (`gui/0`) instead of the signed-in user's. The scripts now act on the signed-in user, and print which user and `homed` state they changed.
+- Fixed the app replacing the install output with the status output, which hid install errors.
+- The app shows its version in the footer, and the version now follows the releases (`0.1.1`).
+
 - Fixed StatusKit `Failed to create state domain data from record` error by default with a 1-byte empty OPACK `ddp` payload (opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
 - Added opt-in CoreData/CloudKit persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) and reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID`, `scripts/uninstall.sh --clean-persisted`) linking `MKFResident` and `MKFAppleMediaAccessory` so unmodified macOS 26 clients show the hub as reachable with the Apple TV icon (`hasCapableResident = YES`, no `"Software Update Required"`, no `"No Response"`).
 - Verified live on Mac mini M2 (`15.8.1`) that once persisted, stock unmodified `homed` stayed primary resident across a full reboot without loading `libhomeroost.dylib`.
