@@ -30,7 +30,9 @@ INSTALL_PATH="${INSTALL_DIR}/libhomeroost.dylib"
 SUPPORT_DIR="/Library/Application Support/homeroost"
 OVERRIDE_PLIST="${SUPPORT_DIR}/com.apple.homed.plist"
 STOCK_PLIST="/System/Library/LaunchAgents/com.apple.homed.plist"
-UID_NUM="$(id -u)"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-user.sh"
+resolve_target_user
+UID_NUM="${TARGET_UID}"
 
 echo "[homeroost] Installing dylib to ${INSTALL_PATH}..."
 sudo mkdir -p "${INSTALL_DIR}" "${SUPPORT_DIR}"
@@ -61,7 +63,7 @@ launchctl bootstrap "gui/${UID_NUM}" "${OVERRIDE_PLIST}"
 launchctl kickstart -k "gui/${UID_NUM}/com.apple.homed"
 
 if [[ "$PERSIST" -eq 1 ]]; then
-  LOADER_PLIST="${HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
+  LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
   LOADER_SCRIPT="${SUPPORT_DIR}/reload_homed.sh"
   cat << 'SH' | sudo tee "${LOADER_SCRIPT}" >/dev/null
 #!/bin/sh
@@ -73,8 +75,8 @@ launchctl bootstrap "gui/${UID_NUM}" "/Library/Application Support/homeroost/com
 launchctl kickstart -k "gui/${UID_NUM}/com.apple.homed"
 SH
   sudo chmod 0755 "${LOADER_SCRIPT}"
-  mkdir -p "${HOME}/Library/LaunchAgents"
-  cat << EOF > "${LOADER_PLIST}"
+  as_target_user mkdir -p "${TARGET_HOME}/Library/LaunchAgents"
+  as_target_user tee "${LOADER_PLIST}" >/dev/null << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

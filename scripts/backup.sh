@@ -33,8 +33,10 @@ fi
 
 INSTALL_PATH="/Library/Apple/usr/lib/libhomeroost.dylib"
 SUPPORT_DIR="/Library/Application Support/homeroost"
-LOADER_PLIST="${HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
-UID_NUM="$(id -u)"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-user.sh"
+resolve_target_user
+UID_NUM="${TARGET_UID}"
+LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
 
 echo "[homeroost] Backup target: ${OUT_DIR}"
 if [[ "$DRY_RUN" -eq 1 ]]; then

@@ -43,8 +43,10 @@ INSTALL_PATH="/Library/Apple/usr/lib/libhomeroost.dylib"
 SUPPORT_DIR="/Library/Application Support/homeroost"
 OVERRIDE_PLIST="${SUPPORT_DIR}/com.apple.homed.plist"
 STOCK_PLIST="/System/Library/LaunchAgents/com.apple.homed.plist"
-LOADER_PLIST="${HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
-UID_NUM="$(id -u)"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-user.sh"
+resolve_target_user
+UID_NUM="${TARGET_UID}"
+LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "[homeroost] DRY-RUN: would restore from ${BACKUP_DIR}:"
@@ -74,8 +76,8 @@ else
     sudo install -m 0755 -o root -g wheel "${RELOAD_BAK}" "${SUPPORT_DIR}/reload_homed.sh"
   fi
   if [[ -f "$LOADER_BAK" ]]; then
-    mkdir -p "${HOME}/Library/LaunchAgents"
-    install -m 0644 "$LOADER_BAK" "$LOADER_PLIST"
+    as_target_user mkdir -p "${TARGET_HOME}/Library/LaunchAgents"
+    as_target_user install -m 0644 "$LOADER_BAK" "$LOADER_PLIST"
     launchctl bootout "gui/${UID_NUM}" "${LOADER_PLIST}" 2>/dev/null || true
     launchctl bootstrap "gui/${UID_NUM}" "${LOADER_PLIST}"
   fi
@@ -89,7 +91,7 @@ fi
 
 if [[ "$WITH_DEFAULTS" -eq 1 && -f "$DEFAULTS_BAK" ]]; then
   echo "[homeroost] Importing com.apple.homed defaults..."
-  defaults import com.apple.homed "${DEFAULTS_BAK}"
+  as_target_user defaults import com.apple.homed "${DEFAULTS_BAK}"
   launchctl kickstart -k "gui/${UID_NUM}/com.apple.homed"
 fi
 
