@@ -8,32 +8,49 @@
 
 ## This fork: macOS 14 port
 
-This fork makes HomeRoost work on **macOS 14**. The code is in the [`macos14-support`](https://github.com/daviddorneda/homeroost_macos14/tree/macos14-support) branch and was proposed upstream (issue [phuanh004/homeroost#8](https://github.com/phuanh004/homeroost/issues/8)). The `main` branch only adds this note.
+This fork makes HomeRoost work on **macOS 14**. A large part of the work was written with an AI tool. It was proposed upstream in issue [phuanh004/homeroost#8](https://github.com/phuanh004/homeroost/issues/8).
 
-**Tested on:** Mac mini 2014 (`Macmini7,1`, Intel), macOS 14.8.10, OpenCore Legacy Patcher, partial SIP configuration. Nothing else was tested. A large part of the work was written with an AI tool.
+| Branch | What it holds |
+| :--- | :--- |
+| [`macos14-full`](https://github.com/daviddorneda/homeroost_macos14/tree/macos14-full) | The port plus the installer fix. **Use this one.** |
+| [`macos14-support`](https://github.com/daviddorneda/homeroost_macos14/tree/macos14-support) | Only the port, for the upstream pull request. |
+| `main` | Upstream code plus this note. |
 
-### What was needed
+**Tested on:** Mac mini 2014 (`Macmini7,1`, Intel), macOS 14.8.10, OpenCore Legacy Patcher, partial SIP configuration. No other Mac was tested.
 
-- Lower the deployment target from 15.0 to 14.0.
+### What changed
+
+- Deployment target lowered from 15.0 to 14.0.
 - On 14, `HMDResidentDeviceManagerRoarV3` does not exist and a lone Mac is never elected primary. After a failed discovery, the library now elects this Mac if it is the only resident of a home you own.
+- `install.sh` and `uninstall.sh` target the logged-in user when the app runs them as root (`macos14-full` only).
 
-### Build
+### What worked
+
+- Remote control of a simulated light from an iPhone with Wi-Fi off.
+- A time-of-day automation.
+- Hub back after a reboot with `--persist` (give it a few minutes after logging in).
+
+### Build and install
 
 ```bash
-git clone -b macos14-support https://github.com/daviddorneda/homeroost_macos14.git
+git clone -b macos14-full https://github.com/daviddorneda/homeroost_macos14.git
 cd homeroost_macos14
 make universal && make test
 ./mac-app/build_dmg.sh
 ```
 
-Clone into a path without spaces.
+Clone into a path without spaces. Open `build/HomeRoost.dmg`, drag the app to Applications, click **Back Up**, then tick **Restart after reboot (--persist)** and click **Install Hub**.
+
+If the app build fails with `redefinition of module 'SwiftBridging'`, your Command Line Tools hold a leftover file: `/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap` duplicates `bridging.modulemap`. Reinstalling the Command Line Tools or renaming the old file should solve it.
+
+### Persisted records (removes the "No Response" warning)
+
+`--persist` only reloads the library at login. Persisted records are a separate, opt-in setting: `HOMEROOST_PERSIST_RESIDENT_HOME_UUID`, added to `EnvironmentVariables` in `/Library/Application Support/homeroost/com.apple.homed.plist`, then restart `homed`. It writes an accessory to your iCloud home, which shows up as an Apple TV. That accessory cannot play media or be used in automations. Reinstalling rewrites the plist; the records stay.
 
 ### Known limits
 
-- Installing from the app: `install.sh` runs as root and would target root's session (found by reading the code, not reproduced). That fix is not in this branch. From Terminal, run `./scripts/install.sh --persist` as your user.
-- The hub only comes back after a reboot if the library is loaded again (`--persist`) and you log in.
-- Without persisted records, Home shows the hub as not responding. Setting `HOMEROOST_PERSIST_RESIDENT_HOME_UUID` fixed it; it writes to your iCloud home.
-- Not tested: macOS 15 with these changes, Apple Silicon, automations, `uninstall.sh --clean-persisted`.
+- Without the library loaded, the hub did not come back after a reboot, even with persisted records.
+- Not tested: macOS 15 with these changes, Apple Silicon, other automation types, `uninstall.sh`.
 
 ---
 
