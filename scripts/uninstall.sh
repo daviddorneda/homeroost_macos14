@@ -23,8 +23,10 @@ INSTALL_PATH="/Library/Apple/usr/lib/libhomeroost.dylib"
 SUPPORT_DIR="/Library/Application Support/homeroost"
 OVERRIDE_PLIST="${SUPPORT_DIR}/com.apple.homed.plist"
 STOCK_PLIST="/System/Library/LaunchAgents/com.apple.homed.plist"
-LOADER_PLIST="${HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
-UID_NUM="$(id -u)"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-user.sh"
+resolve_target_user
+UID_NUM="${TARGET_UID}"
+LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
 
 if [[ "$CLEAN_PERSISTED" -eq 1 && -f "${INSTALL_PATH}" && -f "${OVERRIDE_PLIST}" ]]; then
   echo "[homeroost] Cleaning persisted MKFResident / MKFAppleMediaAccessory records across homes..."
