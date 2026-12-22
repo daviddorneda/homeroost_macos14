@@ -393,6 +393,29 @@ struct TablerIcon: View {
 
 // MARK: - Model & ViewModel
 
+/// A home that already has an Apple TV or HomePod, as logged by the library.
+struct HubHome: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let joined: Bool
+
+    static func parse(_ statusOutput: String) -> [HubHome] {
+        var seen = Set<String>()
+        return statusOutput.split(separator: "\n").compactMap { line in
+            guard let r = line.range(of: "[homeroost] home-with-hub ") else { return nil }
+            var fields: [String: String] = [:]
+            var rest = Substring(line[r.upperBound...])
+            for key in ["uuid", "hubs", "joined"] {
+                guard rest.hasPrefix("\(key)="), let end = rest.firstIndex(of: " ") else { return nil }
+                fields[key] = String(rest[rest.index(rest.startIndex, offsetBy: key.count + 1)..<end])
+                rest = rest[rest.index(after: end)...]
+            }
+            guard let id = fields["uuid"], rest.hasPrefix("name="), seen.insert(id).inserted else { return nil }
+            return HubHome(id: id, name: String(rest.dropFirst(5)), joined: fields["joined"] == "1")
+        }
+    }
+}
+
 struct SystemInfo {
     var osVersion: String = "Unknown"
     var arch: String = "Unknown"
@@ -402,6 +425,7 @@ struct SystemInfo {
     var dylibInstalled: Bool = false
     var dylibLoaded: Bool = false
     var persistInstalled: Bool = false
+    var hubHomes: [HubHome] = []
 
     var badgeStyle: LiveBadge.Style {
         if dylibLoaded { return .active }
@@ -451,6 +475,10 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var output: String = ""
     @Published var persistOnReboot: Bool = false
     @Published var cleanPersistedOnUninstall: Bool = false
+    @Published var joinHomeIDs: Set<String> = []
+    @Published var acceptJoinRisk: Bool = false
+    private var joinHomesEdited = false
+    private var previewHomes: [HubHome] = []
     @Published var showInstallConfirm: Bool = false
     @Published var showWalkthrough: Bool = false
     @Published var walkthroughStep: Int = 0
@@ -581,6 +609,10 @@ final class HomeRoostViewModel: ObservableObject {
             let res = runShell("/bin/bash \(shellQuote(statusScript.path))")
             output = res.text
             next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
+            next.hubHomes = previewHomes.isEmpty ? HubHome.parse(res.text) : previewHomes
+            if !joinHomesEdited {
+                joinHomeIDs = Set(next.hubHomes.filter(\.joined).map(\.id))
+            }
         } else {
             output = "Bundled scripts/status.sh not found."
         }
@@ -647,7 +679,30 @@ final class HomeRoostViewModel: ObservableObject {
         }
     }
 
+    /// Screenshot helper: two sample homes, the second one picked.
+    func previewHubHomes() {
+        previewHomes = [
+            HubHome(id: "00000000-0000-0000-0000-000000000001", name: "Family Home", joined: false),
+            HubHome(id: "00000000-0000-0000-0000-000000000002", name: "Studio", joined: false),
+        ]
+        joinHomesEdited = true
+        joinHomeIDs = [previewHomes[1].id]
+        info.hubHomes = previewHomes
+    }
+
+    func joinBinding(_ home: HubHome) -> Binding<Bool> {
+        Binding(
+            get: { self.joinHomeIDs.contains(home.id) },
+            set: { on in
+                self.joinHomesEdited = true
+                self.acceptJoinRisk = false
+                if on { self.joinHomeIDs.insert(home.id) } else { self.joinHomeIDs.remove(home.id) }
+            }
+        )
+    }
+
     func performInstall() {
+        guard joinHomeIDs.isEmpty || acceptJoinRisk else { return }
         showInstallConfirm = false
         guard let dylibURL = resourceURL("libhomeroost.dylib") else {
             output = "Missing bundled libhomeroost.dylib"
@@ -656,6 +711,9 @@ final class HomeRoostViewModel: ObservableObject {
         var args: [String] = []
         if persistOnReboot {
             args.append("--persist")
+        }
+        if !joinHomeIDs.isEmpty {
+            args.append("--all-homes=" + joinHomeIDs.sorted().joined(separator: ","))
         }
         args.append(dylibURL.path)
         runAction(title: "Install HomeRoost", admin: true, scriptName: "install.sh", extraArgs: args)
@@ -838,6 +896,10 @@ struct InstallConfirmSheet: View {
                     .stroke(HRTheme.line.opacity(HRTheme.highContrast ? 1.0 : 0.75), lineWidth: HRTheme.borderWidth)
             )
 
+            if !vm.joinHomeIDs.isEmpty {
+                joinRiskBox
+            }
+
             // Buttons
             HStack(spacing: 10) {
                 Spacer()
@@ -860,12 +922,42 @@ struct InstallConfirmSheet: View {
                     }
                 }
                 .buttonStyle(ChamferButtonStyle(kind: .primary))
+                .disabled(!vm.joinHomeIDs.isEmpty && !vm.acceptJoinRisk)
             }
         }
         .padding(18)
         .frame(width: 608)
         .background(HRTheme.window)
         .id(vm.highContrast)
+    }
+
+    private var joinRiskBox: some View {
+        let names = vm.info.hubHomes.filter { vm.joinHomeIDs.contains($0.id) }.map(\.name)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TablerIcon(name: "alert-triangle", size: 16)
+                    .foregroundStyle(HRTheme.warn)
+                Text("Experimental: joining \(names.joined(separator: ", "))")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(HRTheme.ink)
+            }
+            Text("These homes already have an Apple TV or HomePod. This Mac joins them as one more hub, and Apple Home may make it the main one. If this Mac sleeps, restarts or loses HomeRoost, remote access and automations in these homes can stop until another hub takes over. Everyone in these homes is affected. Not tested yet: please report what happens on GitHub.")
+                .font(.system(size: 12))
+                .foregroundStyle(HRTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: $vm.acceptJoinRisk) {
+                Text("I understand the risk and accept it")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(HRTheme.ink)
+            }
+        }
+        .padding(13)
+        .background(HRTheme.warnPillBg, in: ChamferShape(cut: 10, cornerRadius: 5))
+        .overlay(
+            ChamferShape(cut: 10, cornerRadius: 5)
+                .inset(by: HRTheme.borderWidth / 2)
+                .stroke(HRTheme.warn.opacity(0.8), lineWidth: HRTheme.borderWidth)
+        )
     }
 
     private func fileRow(icon: String, label: String, path: String) -> some View {
@@ -1351,6 +1443,20 @@ struct ContentView: View {
                     }
                     .disabled(installDisabled)
 
+                    if !vm.info.hubHomes.isEmpty {
+                        Text("Also join homes with an Apple TV or HomePod (experimental, untested)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.warn)
+                        ForEach(vm.info.hubHomes) { home in
+                            Toggle(isOn: vm.joinBinding(home)) {
+                                Text(home.name)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.ink)
+                            }
+                            .disabled(installDisabled)
+                        }
+                    }
+
                     Toggle(isOn: $vm.cleanPersistedOnUninstall) {
                         Text("Clean persisted rows on uninstall")
                             .font(.system(size: 12))
@@ -1497,6 +1603,9 @@ struct ContentView: View {
             let env = ProcessInfo.processInfo.environment
             if env["HOMEROOST_PREVIEW_PERSIST"] == "1" {
                 vm.persistOnReboot = true
+            }
+            if env["HOMEROOST_PREVIEW_HUB_HOMES"] == "1" {
+                vm.previewHubHomes()
             }
             if env["HOMEROOST_PREVIEW_INSTALL_SHEET"] == "1" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {

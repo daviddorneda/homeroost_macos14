@@ -25,8 +25,8 @@ A healthy, active Mac hub shows **all five** of these signals:
 
 **Checks & fixes:**
 1. **Relaunch or switch homes in Apple Home.** If the Home app was already open before `homed` elected itself, force-quit and reopen Home (or switch between homes once) to refresh cached `HMHomeHubState`.
-2. **Check whether the home already has another hub.** By default, `findResidents:outHasResidents:` only synthesizes a local `HMDResidentDevice` when `orig.count == 0` (hubless owner homes) so existing Apple TV / HomePod primary hubs are never disturbed.
-   - To opt into standby mode on homes that already have a hub, add `HOMEROOST_ALL_HOMES=1` under `EnvironmentVariables` in `/Library/Application Support/homeroost/com.apple.homed.plist` and restart `com.apple.homed`.
+2. **Check whether the home already has another hub.** By default HomeRoost skips homes that already have an Apple TV or HomePod. `status.sh` lists them under "homes that already have a hub".
+   - To join one anyway (experimental, untested), pick it in the app or run `install.sh --all-homes=<home UUID>`. Everyone in that home depends on this Mac staying on if Apple Home makes it the main hub.
 3. **Verify you are the Home Owner.** The shim intentionally skips shared homes where `[home isOwnerUser]` is `NO`.
 4. **Verify iCloud / HomeKit sync on the hub Mac.** Run `defaults read com.apple.homed | grep -E 'isHH2Enabled|kHomesConfigured|HMConfiguredHomesCountStatusKey'`. On an HH2 hub, `isHH2Enabled = 1` and `kHomesConfigured = 1` should be present.
 5. **Confirm StatusKit published cleanly:**
