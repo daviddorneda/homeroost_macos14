@@ -785,9 +785,7 @@ static BOOL hk_swizzle_class(Class cls, const char *selName, IMP replacement, IM
     return YES;
 }
 
-// macOS 14 (no RoarV3): HH2 primary discovery only asks other devices, so a lone Mac never gets
-// elected. A failed discovery only schedules a retry. When that happens and this Mac is the only
-// resident of a home we own, complete the discovery with the local resident device instead.
+// Without RoarV3 (macOS 14), discovery only asks other devices, so a lone Mac is never elected.
 static void (*gOrigStartRetryTimer)(id, SEL) = NULL;
 
 static id hk_msg_id(id obj, const char *selName) {
@@ -810,11 +808,15 @@ static void hook_discovery_startRetryTimer(id self, SEL _cmd) {
     if (gOrigStartRetryTimer) {
         gOrigStartRetryTimer(self, _cmd);
     }
-    id local = hk_lone_local_resident(hk_msg_id(self, "delegate"));
-    SEL done = sel_registerName("completedDiscoveryWithPrimaryResident:primaryResidentGenerationID:error:");
-    if (local && [self respondsToSelector:done]) {
-        os_log(hk_log(), "[homeroost] primary discovery failed; electing this Mac as the only resident");
-        ((void (*)(id, SEL, id, id, id))objc_msgSend)(self, done, local, nil, nil);
+    @try {
+        id local = hk_lone_local_resident(hk_msg_id(self, "delegate"));
+        SEL done = sel_registerName("completedDiscoveryWithPrimaryResident:primaryResidentGenerationID:error:");
+        if (local && [self respondsToSelector:done]) {
+            os_log(hk_log(), "[homeroost] primary discovery failed; electing this Mac as the only resident");
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(self, done, local, nil, nil);
+        }
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] lone-resident election failed: %{public}@", ex.reason);
     }
 }
 
