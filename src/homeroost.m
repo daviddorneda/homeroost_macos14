@@ -601,10 +601,10 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
     for (id r in orig) {
         if (!hk_bool_msg(r, "isCurrentDevice")) otherHubs++;
     }
+    SEL uuidSel = sel_registerName("uuid");
+    id homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
+    NSString *homeUUIDStr = [homeUUID isKindOfClass:[NSUUID class]] ? [homeUUID UUIDString] : nil;
     if (otherHubs > 0) {
-        SEL uuidSel = sel_registerName("uuid");
-        id homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
-        NSString *homeUUIDStr = [homeUUID isKindOfClass:[NSUUID class]] ? [homeUUID UUIDString] : nil;
         BOOL joined = hk_all_homes_includes(homeUUIDStr);
         hk_log_home_with_hub_once(home, homeUUIDStr, otherHubs, joined);
         if (!joined) return orig;
@@ -645,7 +645,10 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
     }
 
     // Opt-in CoreData/CloudKit persistence for a targeted home UUID
-    hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    // Persisted records sync to everyone in the home, so a home with another hub needs its own UUID, not ALL.
+    if (otherHubs == 0 || hk_env_matches_home("HOMEROOST_PERSIST_RESIDENT_HOME_UUID", homeUUIDStr, NO)) {
+        hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    }
 
     Class rdCls = objc_getClass("HMDResidentDevice");
     if (!rdCls) {

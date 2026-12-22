@@ -611,9 +611,11 @@ final class HomeRoostViewModel: ObservableObject {
             output = res.text
             next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
             // Names come from a separate call so they never land in the copyable output.
-            next.hubHomes = previewHomes.isEmpty
-                ? HubHome.parse(runShell("/bin/bash \(shellQuote(statusScript.path)) --homes").text)
-                : previewHomes
+            if !previewHomes.isEmpty {
+                next.hubHomes = previewHomes
+            } else if next.dylibLoaded {
+                next.hubHomes = HubHome.parse(runShell("/bin/bash \(shellQuote(statusScript.path)) --homes").text)
+            }
             let listed = Set(next.hubHomes.map(\.id))
             joinHomeIDs = joinHomesEdited
                 ? joinHomeIDs.intersection(listed)
