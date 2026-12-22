@@ -60,7 +60,7 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub with **on
 ## 📊 Progress
 
 - [x] Universal library (`x86_64` + `arm64e`, 26 hooks, `-Wall -Wextra -Werror`) running live on Mac mini M2 (`macOS 15.8.1`).
-- [x] Test suite passing **7/7 scenarios × 33 assertions (231/231)** on macOS 15.8.3 (Xcode 26.3).
+- [x] Test suite passing **7/7 scenarios × 35 assertions (245/245)** on macOS 15.8.3 (Xcode 26.3).
 - [x] `scripts/install.sh` uses `/usr/libexec/PlistBuddy` + `plutil -lint` (no `python3` dependency).
 - [x] Native universal SwiftUI Mac app (`mac-app/` → `HomeRoost.dmg`) with smooth Chamfer UI, WCAG AAA Dark/Light/High Contrast palettes, System/Light/Dark switcher, Tabler Icons, pre-install confirmation sheet, and custom `dmgbuild` drag-to-Applications installer.
 - [x] StatusKit `Failed to create state domain data from record` error silenced by default (1-byte empty OPACK `ddp` payload; opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
@@ -77,7 +77,7 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub with **on
 | Mac | Chip / Arch | macOS | SIP On | SIP Off |
 | :--- | :--- | :--- | :--- | :--- |
 | Mac mini (`Mac14,3`) | Apple M2 (`arm64`) | 15.8.1 | **Verified (post-persistence).** Stock unmodified `homed` stayed primary resident (`isPrimary: YES`, `Primary resident status changed to 1`) after re-enabling SIP; macOS 26.6.2 client confirmed `hasCapableResident = YES`, `isAutomatable:1`, `0 of 1 resident devices unreachable`. | **Verified (one-time setup).** Runs `libhomeroost.dylib` (26 hooks) to persist hub records; live off-LAN control verified on stock `homed` before re-enabling SIP. |
-| ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified (build & client).** Stock `homed` runs cleanly; builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (231/231 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
+| ASUS Hackintosh (`MacBookPro16,2`) | AMD Ryzen 7 4800HS (`x86_64`) | 15.8.3 | **Verified (build & client).** Stock `homed` runs cleanly; builds universal `libhomeroost.dylib` & `HomeRoost.dmg`; passes 7/7 tests (245/245 assertions). Cannot inject `homed` while SIP is on. | Not tested (left SIP on). |
 | MacBook Air (`Mac14,15`) | Apple M2 (`arm64`) | 26.6.2 | **Verified (client-only).** Stock `homed` runs cleanly; `HomeRoost.dmg` mounts, passes `codesign`, and disables Install Hub. Sees persisted hub as Apple TV with `hasCapableResident = YES` (no `"Software Update Required"`, no `"No Response"`). | Not tested (main laptop, left SIP on). |
 
 No real Intel Mac has been tested yet. Other macOS versions are untested. Starting `libhomeroost.dylib` again by itself after a reboot (`--persist`) is also untested.

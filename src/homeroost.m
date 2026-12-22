@@ -37,6 +37,7 @@ static id (*gOrigCreateCurrentResidentCapabilities)(id, SEL) = NULL;
 static void (*gOrigAddCurrentResidentDeviceToHomes)(id, SEL, id) = NULL;
 static id (*gOrigHKVersionCurrent)(id, SEL) = NULL;
 static id (*gOrigDomainDataPairsPayload)(id, SEL) = NULL;
+static void (*gOrigCreateResidentRouter)(id, SEL, id) = NULL;
 static id gOverriddenHKVersion = nil;
 static dispatch_once_t gHKVersionOverrideOnce;
 static NSDictionary *gEmptyDDPPayload = nil;
@@ -352,6 +353,35 @@ static BOOL hk_env_matches_home(const char *envName, NSString *homeUUIDStr, BOOL
     return [target caseInsensitiveCompare:homeUUIDStr] == NSOrderedSame;
 }
 
+// HOMEROOST_ALL_HOMES: comma-separated home UUIDs, or ALL (1 is kept for old installs).
+static BOOL hk_all_homes_includes(NSString *homeUUIDStr) {
+    const char *env = getenv("HOMEROOST_ALL_HOMES");
+    if (!env || env[0] == '\0' || !homeUUIDStr) return NO;
+    for (NSString *item in [[NSString stringWithUTF8String:env] componentsSeparatedByString:@","]) {
+        NSString *t = [item stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if ([t isEqualToString:@"1"] || [t caseInsensitiveCompare:@"ALL"] == NSOrderedSame ||
+            [t caseInsensitiveCompare:homeUUIDStr] == NSOrderedSame) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// One line per home and homed start, so status.sh and the app can list homes that already have a hub.
+static void hk_log_home_with_hub_once(id home, NSString *homeUUIDStr, NSUInteger otherHubs, BOOL joined) {
+    static NSMutableSet *seen;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ seen = [NSMutableSet set]; });
+    @synchronized (seen) {
+        if (!homeUUIDStr || [seen containsObject:homeUUIDStr]) return;
+        [seen addObject:homeUUIDStr];
+    }
+    SEL nameSel = sel_registerName("name");
+    id name = [home respondsToSelector:nameSel] ? ((id (*)(id, SEL))objc_msgSend)(home, nameSel) : nil;
+    os_log(hk_log(), "[homeroost] home-with-hub uuid=%{public}@ hubs=%lu joined=%d name=%{public}@",
+           homeUUIDStr, (unsigned long)otherHubs, joined, [name isKindOfClass:[NSString class]] ? name : @"?");
+}
+
 static void hk_sync_persisted_resident_if_enabled(id home, id currentDevice, NSData *rawCapData, NSString *devName) {
     if (!home || !currentDevice || hk_is_user_disabled()) return;
 
@@ -566,12 +596,18 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
         hk_sync_persisted_resident_if_enabled(home, currentDevice, nil, @"Mac mini");
     }
 
-    const char *allHomesEnv = getenv("HOMEROOST_ALL_HOMES");
-    BOOL allowAllHomes = (allHomesEnv && strcmp(allHomesEnv, "1") == 0);
-
-    // By default only inject into hubless homes (orig.count == 0) so existing working hubs stay untouched
-    if (orig.count > 0 && !allowAllHomes) {
-        return orig;
+    // Homes with another hub (Apple TV, HomePod) stay untouched unless picked in HOMEROOST_ALL_HOMES.
+    NSUInteger otherHubs = 0;
+    for (id r in orig) {
+        if (!hk_bool_msg(r, "isCurrentDevice")) otherHubs++;
+    }
+    SEL uuidSel = sel_registerName("uuid");
+    id homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
+    NSString *homeUUIDStr = [homeUUID isKindOfClass:[NSUUID class]] ? [homeUUID UUIDString] : nil;
+    if (otherHubs > 0) {
+        BOOL joined = hk_all_homes_includes(homeUUIDStr);
+        hk_log_home_with_hub_once(home, homeUUIDStr, otherHubs, joined);
+        if (!joined) return orig;
     }
 
     // Check if currentDevice is already in orig
@@ -609,7 +645,10 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
     }
 
     // Opt-in CoreData/CloudKit persistence for a targeted home UUID
-    hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    // Persisted records sync to everyone in the home, so a home with another hub needs its own UUID, not ALL.
+    if (otherHubs == 0 || hk_env_matches_home("HOMEROOST_PERSIST_RESIDENT_HOME_UUID", homeUUIDStr, NO)) {
+        hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    }
 
     Class rdCls = objc_getClass("HMDResidentDevice");
     if (!rdCls) {
@@ -820,6 +859,30 @@ static void hook_discovery_startRetryTimer(id self, SEL _cmd) {
     }
 }
 
+// An Apple TV knows its own accessory and never opens an event client to itself. This Mac does not,
+// so its persisted media accessory got a resident client that messages ourselves every ~2 minutes.
+static BOOL hk_accessory_is_this_mac(id controller, id accessoryUUID) {
+    @try {
+        Ivar dsIvar = class_getInstanceVariable(object_getClass(controller), "_dataSource");
+        id ds = dsIvar ? object_getIvar(controller, dsIvar) : nil;
+        SEL devSel = sel_registerName("deviceForAccessoryUUID:forRemoteEventRouterClientController:");
+        if (!accessoryUUID || ![ds respondsToSelector:devSel]) return NO;
+        id device = ((id (*)(id, SEL, id, id))objc_msgSend)(ds, devSel, accessoryUUID, controller);
+        return hk_bool_msg(device, "isCurrentDevice");
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] accessory self-check failed: %{public}@", ex);
+        return NO;
+    }
+}
+
+static void hook_rerController_createResidentRouter(id self, SEL _cmd, id accessoryUUID) {
+    if (!hk_is_user_disabled() && hk_accessory_is_this_mac(self, accessoryUUID)) {
+        os_log(hk_log(), "[homeroost] skipped event router to this Mac's own accessory %{public}@", accessoryUUID);
+        return;
+    }
+    if (gOrigCreateResidentRouter) gOrigCreateResidentRouter(self, _cmd, accessoryUUID);
+}
+
 static void hk_install_hooks_if_ready(void) {
     Class capsCls = objc_getClass("HMDDeviceCapabilities");
     if (!capsCls) return;
@@ -878,6 +941,9 @@ static void hk_install_hooks_if_ready(void) {
             Class discoveryCls = objc_getClass("HMDPrimaryResidentDiscoveryManager");
             if (hk_swizzle_instance(discoveryCls, "_startRetryTimer", (IMP)hook_discovery_startRetryTimer, (IMP *)&gOrigStartRetryTimer)) hooked++;
         }
+
+        Class rerCtlCls = objc_getClass("HMDHomeRemoteEventRouterClientController");
+        if (hk_swizzle_instance(rerCtlCls, "createResidentRouterForAccessoryUUID:", (IMP)hook_rerController_createResidentRouter, (IMP *)&gOrigCreateResidentRouter)) hooked++;
 
         os_log(hk_log(), "[homeroost] installed %d hooks in pid=%d (%{public}s)", hooked, getpid(), getprogname());
     });

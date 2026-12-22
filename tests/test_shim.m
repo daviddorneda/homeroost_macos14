@@ -138,6 +138,65 @@ static void check_lone_election(BOOL expectInjected) {
     check_bool("election.notOwner", run_discovery(@[me], NO) != nil, NO);
 }
 
+// Resident event router (#12): Apple's real controller with stub collaborators. A resident client
+// for this Mac's own accessory messages itself forever, so it must not be created.
+static int gRouterClientsMade = 0;
+static BOOL gRouterDeviceIsSelf = NO;
+
+@interface HKRouterStub : NSObject
+@end
+@implementation HKRouterStub
+- (BOOL)isCurrentDevice { return gRouterDeviceIsSelf; }
+- (id)deviceForAccessoryUUID:(id)uuid forRemoteEventRouterClientController:(id)c { return self; }
+- (BOOL)isMessagedHomepodSettingsEnabledForClientController:(id)c { return YES; }
+- (BOOL)isCurrentDeviceResidentCapableForRemoteEventRouterClientController:(id)c { return YES; }
+- (id)primaryResidentClientWithMessageTargetUUID:(id)a queue:(id)q dataSource:(id)d messageDispatcher:(id)m notificationCenter:(id)n requestMessageName:(id)r updateMessageName:(id)u multiHopFetchResponseMessageName:(id)f storeReadHandle:(id)s storeWriteHandle:(id)w {
+    return [HKRouterStub new];
+}
+- (id)residentClientWithAccessoryUUID:(id)a homeUUID:(id)h queue:(id)q dataSource:(id)d messageDispatcher:(id)m notificationCenter:(id)n requestMessageName:(id)r updateMessageName:(id)u multiHopFetchResponseMessageName:(id)f storeReadHandle:(id)s storeWriteHandle:(id)w {
+    gRouterClientsMade++;
+    return [HKRouterStub new];
+}
+// Everything else Apple asks of a collaborator answers nil / NO.
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)sel {
+    return [super methodSignatureForSelector:sel] ?: [NSMethodSignature signatureWithObjCTypes:"@@:@@@@"];
+}
+- (void)forwardInvocation:(NSInvocation *)inv {
+    if (inv.methodSignature.methodReturnLength) {
+        id none = nil;
+        [inv setReturnValue:&none];
+    }
+}
+@end
+
+static int router_clients_for_accessory(id controller, dispatch_queue_t queue, BOOL isSelf) {
+    gRouterClientsMade = 0;
+    gRouterDeviceIsSelf = isSelf;
+    ((void (*)(id, SEL, id))objc_msgSend)(controller, sel_registerName("createResidentRouterForAccessoryUUID:"), [NSUUID UUID]);
+    dispatch_sync(queue, ^{});
+    return gRouterClientsMade;
+}
+
+static void check_self_event_router(BOOL expectInjected) {
+    Class ctlCls = objc_getClass("HMDHomeRemoteEventRouterClientController");
+    SEL initSel = sel_registerName("initWithMessageTargetUUID:workQueue:dataSource:routerClientFactory:requestMessageName:updateMessageName:multiHopFetchResponseMessageName:clientUserMessagePolicy:currentAccessoryUUID:assertionController:remoteTransportStartFuture:delegatingRouterFactory:");
+    if (!ctlCls || !class_getInstanceMethod(ctlCls, initSel)) {
+        printf("SKIP: HMDHomeRemoteEventRouterClientController not present on this OS\n");
+        return;
+    }
+    static HKRouterStub *stub;
+    stub = [HKRouterStub new];
+    dispatch_queue_t queue = dispatch_queue_create("router-test", DISPATCH_QUEUE_SERIAL);
+    id future = call_id(objc_getClass("HMFFuture"), "futureWithNoValue");
+    id (^noRouter)(void) = ^id(void) { return nil; };
+    id controller = ((id (*)(id, SEL, id, id, id, id, id, id, id, id, id, id, id, id))objc_msgSend)(
+        call_id(ctlCls, "alloc"), initSel, [NSUUID UUID], queue, stub, stub, @"req", @"upd", @"fetch",
+        stub, nil, stub, future, noRouter);
+
+    check_long("router.otherAccessoryGetsClient", router_clients_for_accessory(controller, queue, NO), 1);
+    check_long("router.ownAccessoryGetsClient", router_clients_for_accessory(controller, queue, YES), expectInjected ? 0 : 1);
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         BOOL loadViaBundle = NO;
@@ -322,6 +381,7 @@ int main(int argc, const char *argv[]) {
         }
 
         check_lone_election(expectInjected);
+        check_self_event_router(expectInjected);
 
         if (gFailures > 0) {
             fprintf(stderr, "FAILED: %d assertion(s) failed\n", gFailures);
