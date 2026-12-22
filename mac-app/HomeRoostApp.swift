@@ -605,7 +605,7 @@ final class HomeRoostViewModel: ObservableObject {
         isBusy = true
         output = "[\(title)] Running...\n"
 
-        // An admin run is root, so the scripts are told which user's homed to change.
+        // Admin runs are root; tell the scripts whose homed to change.
         var parts = admin ? ["HOMEROOST_TARGET_UID=\(getuid())"] : []
         parts += ["/bin/bash", shellQuote(scriptURL.path)]
         for a in extraArgs {
@@ -641,7 +641,6 @@ final class HomeRoostViewModel: ObservableObject {
                 }
             }.value
             self.isBusy = false
-            // Keep the action's own output: refresh() alone would replace it with status.sh.
             let actionOutput = "[\(actionTitle)] exit=\(res.0)\n\n\(res.1)"
             self.refresh()
             self.output = actionOutput + "\n\n=== status after \(actionTitle) ===\n" + self.output
