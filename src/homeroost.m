@@ -37,6 +37,7 @@ static id (*gOrigCreateCurrentResidentCapabilities)(id, SEL) = NULL;
 static void (*gOrigAddCurrentResidentDeviceToHomes)(id, SEL, id) = NULL;
 static id (*gOrigHKVersionCurrent)(id, SEL) = NULL;
 static id (*gOrigDomainDataPairsPayload)(id, SEL) = NULL;
+static void (*gOrigCreateResidentRouter)(id, SEL, id) = NULL;
 static id gOverriddenHKVersion = nil;
 static dispatch_once_t gHKVersionOverrideOnce;
 static NSDictionary *gEmptyDDPPayload = nil;
@@ -785,6 +786,30 @@ static BOOL hk_swizzle_class(Class cls, const char *selName, IMP replacement, IM
     return YES;
 }
 
+// An Apple TV knows its own accessory and never opens an event client to itself. This Mac does not,
+// so its persisted media accessory got a resident client that messages ourselves every ~2 minutes.
+static BOOL hk_accessory_is_this_mac(id controller, id accessoryUUID) {
+    @try {
+        Ivar dsIvar = class_getInstanceVariable(object_getClass(controller), "_dataSource");
+        id ds = dsIvar ? object_getIvar(controller, dsIvar) : nil;
+        SEL devSel = sel_registerName("deviceForAccessoryUUID:forRemoteEventRouterClientController:");
+        if (!accessoryUUID || ![ds respondsToSelector:devSel]) return NO;
+        id device = ((id (*)(id, SEL, id, id))objc_msgSend)(ds, devSel, accessoryUUID, controller);
+        return hk_bool_msg(device, "isCurrentDevice");
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] accessory self-check failed: %{public}@", ex);
+        return NO;
+    }
+}
+
+static void hook_rerController_createResidentRouter(id self, SEL _cmd, id accessoryUUID) {
+    if (!hk_is_user_disabled() && hk_accessory_is_this_mac(self, accessoryUUID)) {
+        os_log(hk_log(), "[homeroost] skipped event router to this Mac's own accessory %{public}@", accessoryUUID);
+        return;
+    }
+    if (gOrigCreateResidentRouter) gOrigCreateResidentRouter(self, _cmd, accessoryUUID);
+}
+
 static void hk_install_hooks_if_ready(void) {
     Class capsCls = objc_getClass("HMDDeviceCapabilities");
     if (!capsCls) return;
@@ -838,6 +863,9 @@ static void hk_install_hooks_if_ready(void) {
 
         Class statusChanCls = objc_getClass("HMDResidentStatusChannel");
         if (hk_swizzle_instance(statusChanCls, "domainDataPairsPayload", (IMP)hook_statusChannel_domainDataPairsPayload, (IMP *)&gOrigDomainDataPairsPayload)) hooked++;
+
+        Class rerCtlCls = objc_getClass("HMDHomeRemoteEventRouterClientController");
+        if (hk_swizzle_instance(rerCtlCls, "createResidentRouterForAccessoryUUID:", (IMP)hook_rerController_createResidentRouter, (IMP *)&gOrigCreateResidentRouter)) hooked++;
 
         os_log(hk_log(), "[homeroost] installed %d hooks in pid=%d (%{public}s)", hooked, getpid(), getprogname());
     });

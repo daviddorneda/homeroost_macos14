@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `homed` logging "cannot send message to ourselves" about every 2 minutes on a hub with persisted records: it no longer opens a resident event router to this Mac's own media accessory. Covered by a new `test_shim` check that fails without the fix.
 - Fixed Install Hub in the app doing nothing (#7): the admin prompt ran the scripts as root, so they restarted root's `homed` (`gui/0`) instead of the signed-in user's. The scripts now act on the signed-in user, and print which user and `homed` state they changed.
 - Fixed the app replacing the install output with the status output, which hid install errors.
 - The app shows its version in the footer, and the version now follows the releases (`0.1.1`).

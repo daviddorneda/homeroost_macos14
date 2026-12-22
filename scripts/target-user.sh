@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # homed runs per user (gui/<uid>), but the app runs the scripts as root,
 # so find the signed-in user. Sets TARGET_UID, TARGET_USER and TARGET_HOME.
 
@@ -35,6 +36,7 @@ resolve_target_user() {
 
   TARGET_UID="$uid"
   TARGET_USER="$name"
+  # shellcheck disable=SC2034 # read by the scripts that source this file
   TARGET_HOME="$home"
   echo "[homeroost] Target user: ${TARGET_USER} (uid ${TARGET_UID}, gui/${TARGET_UID}); running as uid $(id -u)"
 }
