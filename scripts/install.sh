@@ -3,17 +3,41 @@ set -euo pipefail
 
 # Install libhomeroost.dylib into the sandbox-allowed /Library/Apple/usr/lib path
 # and swap gui/$UID/com.apple.homed to load it via DYLD_INSERT_LIBRARIES.
-# Usage: ./install.sh [--persist] [/path/to/libhomeroost.dylib]
+# Usage: ./install.sh [--persist] [--all-homes=<UUID,UUID|ALL> --accept-risk] [/path/to/libhomeroost.dylib]
+#   --all-homes  also join these homes that already have an Apple TV or HomePod (experimental).
 
 PERSIST=0
+ALL_HOMES=""
+ACCEPT_RISK=0
 DYLIB_SRC=""
 
 for arg in "$@"; do
   case "$arg" in
     --persist) PERSIST=1 ;;
+    --all-homes=*) ALL_HOMES="${arg#--all-homes=}" ;;
+    --accept-risk) ACCEPT_RISK=1 ;;
+    --*) echo "ERROR: unknown option $arg" >&2; exit 1 ;;
     *) DYLIB_SRC="$arg" ;;
   esac
 done
+
+UUID_RE='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}'
+if [[ -n "$ALL_HOMES" && ! "$ALL_HOMES" =~ ^(ALL|${UUID_RE}(,${UUID_RE})*)$ ]]; then
+  echo "ERROR: --all-homes takes ALL or home UUIDs separated by commas" >&2
+  exit 1
+fi
+if [[ -n "$ALL_HOMES" ]]; then
+  cat >&2 << 'TXT'
+WARNING (experimental, untested): --all-homes makes this Mac one more hub in homes that
+already have an Apple TV or HomePod, and Apple Home may make it the main one. If this Mac
+sleeps, restarts or loses HomeRoost, remote access and automations there can stop until
+another hub takes over. Everyone in those homes is affected. Please report what happens.
+TXT
+  if [[ "$ACCEPT_RISK" -ne 1 ]]; then
+    echo "ERROR: add --accept-risk to continue." >&2
+    exit 1
+  fi
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "$DYLIB_SRC" ]]; then
@@ -51,6 +75,11 @@ if ! "$PB" -c "Print :EnvironmentVariables" "${TMP_PLIST}" >/dev/null 2>&1; then
   "$PB" -c "Add :EnvironmentVariables dict" "${TMP_PLIST}"
 fi
 "$PB" -c "Add :EnvironmentVariables:DYLD_INSERT_LIBRARIES string ${INSTALL_PATH}" "${TMP_PLIST}"
+"$PB" -c "Delete :EnvironmentVariables:HOMEROOST_ALL_HOMES" "${TMP_PLIST}" 2>/dev/null || true
+if [[ -n "$ALL_HOMES" ]]; then
+  "$PB" -c "Add :EnvironmentVariables:HOMEROOST_ALL_HOMES string ${ALL_HOMES}" "${TMP_PLIST}"
+  echo "[homeroost] Also joining homes that already have a hub: ${ALL_HOMES}"
+fi
 plutil -lint "${TMP_PLIST}" >/dev/null
 
 sudo install -m 0644 -o root -g wheel "${TMP_PLIST}" "${OVERRIDE_PLIST}"
@@ -61,7 +90,7 @@ launchctl bootout "gui/${UID_NUM}" "${OVERRIDE_PLIST}" 2>/dev/null || true
 sleep 1
 launchctl bootstrap "gui/${UID_NUM}" "${OVERRIDE_PLIST}"
 launchctl kickstart -k "gui/${UID_NUM}/com.apple.homed"
-launchctl print "gui/${UID_NUM}/com.apple.homed" 2>&1 | grep -E "^\s*(path|pid) =|DYLD_INSERT_LIBRARIES" || true
+launchctl print "gui/${UID_NUM}/com.apple.homed" 2>&1 | grep -E "^\s*(path|pid) =|DYLD_INSERT_LIBRARIES|HOMEROOST_ALL_HOMES" || true
 
 if [[ "$PERSIST" -eq 1 ]]; then
   LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"

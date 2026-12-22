@@ -353,6 +353,35 @@ static BOOL hk_env_matches_home(const char *envName, NSString *homeUUIDStr, BOOL
     return [target caseInsensitiveCompare:homeUUIDStr] == NSOrderedSame;
 }
 
+// HOMEROOST_ALL_HOMES: comma-separated home UUIDs, or ALL (1 is kept for old installs).
+static BOOL hk_all_homes_includes(NSString *homeUUIDStr) {
+    const char *env = getenv("HOMEROOST_ALL_HOMES");
+    if (!env || env[0] == '\0' || !homeUUIDStr) return NO;
+    for (NSString *item in [[NSString stringWithUTF8String:env] componentsSeparatedByString:@","]) {
+        NSString *t = [item stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if ([t isEqualToString:@"1"] || [t caseInsensitiveCompare:@"ALL"] == NSOrderedSame ||
+            [t caseInsensitiveCompare:homeUUIDStr] == NSOrderedSame) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// One line per home and homed start, so status.sh and the app can list homes that already have a hub.
+static void hk_log_home_with_hub_once(id home, NSString *homeUUIDStr, NSUInteger otherHubs, BOOL joined) {
+    static NSMutableSet *seen;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ seen = [NSMutableSet set]; });
+    @synchronized (seen) {
+        if (!homeUUIDStr || [seen containsObject:homeUUIDStr]) return;
+        [seen addObject:homeUUIDStr];
+    }
+    SEL nameSel = sel_registerName("name");
+    id name = [home respondsToSelector:nameSel] ? ((id (*)(id, SEL))objc_msgSend)(home, nameSel) : nil;
+    os_log(hk_log(), "[homeroost] home-with-hub uuid=%{public}@ hubs=%lu joined=%d name=%{public}@",
+           homeUUIDStr, (unsigned long)otherHubs, joined, [name isKindOfClass:[NSString class]] ? name : @"?");
+}
+
 static void hk_sync_persisted_resident_if_enabled(id home, id currentDevice, NSData *rawCapData, NSString *devName) {
     if (!home || !currentDevice || hk_is_user_disabled()) return;
 
@@ -567,12 +596,18 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
         hk_sync_persisted_resident_if_enabled(home, currentDevice, nil, @"Mac mini");
     }
 
-    const char *allHomesEnv = getenv("HOMEROOST_ALL_HOMES");
-    BOOL allowAllHomes = (allHomesEnv && strcmp(allHomesEnv, "1") == 0);
-
-    // By default only inject into hubless homes (orig.count == 0) so existing working hubs stay untouched
-    if (orig.count > 0 && !allowAllHomes) {
-        return orig;
+    // Homes with another hub (Apple TV, HomePod) stay untouched unless picked in HOMEROOST_ALL_HOMES.
+    NSUInteger otherHubs = 0;
+    for (id r in orig) {
+        if (!hk_bool_msg(r, "isCurrentDevice")) otherHubs++;
+    }
+    SEL uuidSel = sel_registerName("uuid");
+    id homeUUID = [home respondsToSelector:uuidSel] ? ((id (*)(id, SEL))objc_msgSend)(home, uuidSel) : nil;
+    NSString *homeUUIDStr = [homeUUID isKindOfClass:[NSUUID class]] ? [homeUUID UUIDString] : nil;
+    if (otherHubs > 0) {
+        BOOL joined = hk_all_homes_includes(homeUUIDStr);
+        hk_log_home_with_hub_once(home, homeUUIDStr, otherHubs, joined);
+        if (!joined) return orig;
     }
 
     // Check if currentDevice is already in orig
@@ -610,7 +645,10 @@ static NSArray *hook_roarBackingStore_findResidents(id self, SEL _cmd, id curren
     }
 
     // Opt-in CoreData/CloudKit persistence for a targeted home UUID
-    hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    // Persisted records sync to everyone in the home, so a home with another hub needs its own UUID, not ALL.
+    if (otherHubs == 0 || hk_env_matches_home("HOMEROOST_PERSIST_RESIDENT_HOME_UUID", homeUUIDStr, NO)) {
+        hk_sync_persisted_resident_if_enabled(home, currentDevice, rawCapData, devName);
+    }
 
     Class rdCls = objc_getClass("HMDResidentDevice");
     if (!rdCls) {

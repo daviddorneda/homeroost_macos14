@@ -30,7 +30,7 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.homed"
 
 | Variable / Setting | Default | Effect |
 |---|---|---|
-| `HOMEROOST_ALL_HOMES=1` | unset (`0`) | Also inject the Mac into homes that already have an Apple TV / HomePod (acts as Standby hub, ranking last in `productTypePreferenceList`). |
+| `HOMEROOST_ALL_HOMES=<UUID,…\|ALL>` | unset | **Experimental, untested.** Also join these homes that already have an Apple TV or HomePod (`1` = `ALL`). Set it with `install.sh --all-homes=…` or the app's home picker. Which hub Apple Home makes primary is not known yet; please report what you see. |
 | `HOMEROOST_DISABLE_MATTER=1` | unset (`0`) | Leave `supportsNativeMatter` at macOS stock `NO` while keeping all other hub capabilities enabled. |
 | `HOMEROOST_SPOOF_VERSION=X.Y` | `18.5` | Override the software version string reported in the scoped Apple TV `HMFProductInfo` (experimental; default `18.5`). |
 | `HOMEROOST_HK_VERSION=X.Y` | unset | Experimental: override `+[HMDHomeKitVersion currentVersion]` (e.g., `13.4`) to test client version gates. Leave unset for stock macOS 15.8.x `12.5`. |
