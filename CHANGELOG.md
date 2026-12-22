@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added macOS 14 support. Without `HMDResidentDeviceManagerRoarV3`, a failed primary discovery now elects this Mac when it is the only resident of a home you own.
 - Fixed StatusKit `Failed to create state domain data from record` error by default with a 1-byte empty OPACK `ddp` payload (opt out via `HOMEROOST_DISABLE_DDP_FIX=1`).
 - Added opt-in CoreData/CloudKit persistence (`HOMEROOST_PERSIST_RESIDENT_HOME_UUID`) and reversal (`HOMEROOST_REMOVE_PERSISTED_HOME_UUID`, `scripts/uninstall.sh --clean-persisted`) linking `MKFResident` and `MKFAppleMediaAccessory` so unmodified macOS 26 clients show the hub as reachable with the Apple TV icon (`hasCapableResident = YES`, no `"Software Update Required"`, no `"No Response"`).
 - Verified live on Mac mini M2 (`15.8.1`) that once persisted, stock unmodified `homed` stayed primary resident across a full reboot without loading `libhomeroost.dylib`.

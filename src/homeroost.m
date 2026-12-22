@@ -785,6 +785,39 @@ static BOOL hk_swizzle_class(Class cls, const char *selName, IMP replacement, IM
     return YES;
 }
 
+// macOS 14 (no RoarV3): HH2 primary discovery only asks other devices, so a lone Mac never gets
+// elected. A failed discovery only schedules a retry. When that happens and this Mac is the only
+// resident of a home we own, complete the discovery with the local resident device instead.
+static void (*gOrigStartRetryTimer)(id, SEL) = NULL;
+
+static id hk_msg_id(id obj, const char *selName) {
+    SEL sel = sel_registerName(selName);
+    return [obj respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(obj, sel) : nil;
+}
+
+static id hk_lone_local_resident(id manager) {
+    if (hk_is_user_disabled() || hk_is_killswitch_active()) return nil;
+    if (!hk_bool_msg(hk_msg_id(manager, "home"), "isOwnerUser")) return nil;
+    if (hk_msg_id(manager, "primaryResidentDevice")) return nil;
+    id residents = hk_msg_id(manager, "residentDevices");
+    if (![residents respondsToSelector:@selector(count)] || [(NSArray *)residents count] != 1) return nil;
+    id only = nil;
+    for (id r in residents) only = r;
+    return hk_bool_msg(only, "isCurrentDevice") ? only : nil;
+}
+
+static void hook_discovery_startRetryTimer(id self, SEL _cmd) {
+    if (gOrigStartRetryTimer) {
+        gOrigStartRetryTimer(self, _cmd);
+    }
+    id local = hk_lone_local_resident(hk_msg_id(self, "delegate"));
+    SEL done = sel_registerName("completedDiscoveryWithPrimaryResident:primaryResidentGenerationID:error:");
+    if (local && [self respondsToSelector:done]) {
+        os_log(hk_log(), "[homeroost] primary discovery failed; electing this Mac as the only resident");
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(self, done, local, nil, nil);
+    }
+}
+
 static void hk_install_hooks_if_ready(void) {
     Class capsCls = objc_getClass("HMDDeviceCapabilities");
     if (!capsCls) return;
@@ -838,6 +871,11 @@ static void hk_install_hooks_if_ready(void) {
 
         Class statusChanCls = objc_getClass("HMDResidentStatusChannel");
         if (hk_swizzle_instance(statusChanCls, "domainDataPairsPayload", (IMP)hook_statusChannel_domainDataPairsPayload, (IMP *)&gOrigDomainDataPairsPayload)) hooked++;
+
+        if (!objc_getClass("HMDResidentDeviceManagerRoarV3")) {
+            Class discoveryCls = objc_getClass("HMDPrimaryResidentDiscoveryManager");
+            if (hk_swizzle_instance(discoveryCls, "_startRetryTimer", (IMP)hook_discovery_startRetryTimer, (IMP *)&gOrigStartRetryTimer)) hooked++;
+        }
 
         os_log(hk_log(), "[homeroost] installed %d hooks in pid=%d (%{public}s)", hooked, getpid(), getprogname());
     });
