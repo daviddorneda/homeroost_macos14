@@ -6,6 +6,37 @@
 
 <p align="center">Use an always-on Mac as your Apple Home hub, with remote access and automations.<br>Apple normally requires an Apple TV or HomePod for this.</p>
 
+## This fork: macOS 14 port
+
+This fork makes HomeRoost work on **macOS 14**. The code is in the [`macos14-support`](https://github.com/daviddorneda/homeroost_macos14/tree/macos14-support) branch and was proposed upstream (issue [phuanh004/homeroost#8](https://github.com/phuanh004/homeroost/issues/8)). The `main` branch only adds this note.
+
+**Tested on:** Mac mini 2014 (`Macmini7,1`, Intel), macOS 14.8.10, OpenCore Legacy Patcher, partial SIP configuration. Nothing else was tested. A large part of the work was written with an AI tool.
+
+### What was needed
+
+- Lower the deployment target from 15.0 to 14.0.
+- On 14, `HMDResidentDeviceManagerRoarV3` does not exist and a lone Mac is never elected primary. After a failed discovery, the library now elects this Mac if it is the only resident of a home you own.
+
+### Build
+
+```bash
+git clone -b macos14-support https://github.com/daviddorneda/homeroost_macos14.git
+cd homeroost_macos14
+make universal && make test
+./mac-app/build_dmg.sh
+```
+
+Clone into a path without spaces.
+
+### Known limits
+
+- Installing from the app: `install.sh` runs as root and would target root's session (found by reading the code, not reproduced). That fix is not in this branch. From Terminal, run `./scripts/install.sh --persist` as your user.
+- The hub only comes back after a reboot if the library is loaded again (`--persist`) and you log in.
+- Without persisted records, Home shows the hub as not responding. Setting `HOMEROOST_PERSIST_RESIDENT_HOME_UUID` fixed it; it writes to your iCloud home.
+- Not tested: macOS 15 with these changes, Apple Silicon, automations, `uninstall.sh --clean-persisted`.
+
+---
+
 > [!WARNING]
 > **The hub Mac must have System Integrity Protection (SIP) turned off.** That weakens the security of the whole Mac. Use a spare machine, not your main one. Your iPhone, iPad and other Macs stay unmodified.
 
