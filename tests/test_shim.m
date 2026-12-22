@@ -48,11 +48,15 @@ static void check_long(const char *label, NSInteger actual, NSInteger expected) 
     }
 }
 
-// Some capability selectors (and classes) only exist on macOS 15+.
+static BOOL is_macos14(void) {
+    return ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}];
+}
+
+// Some capability selectors only exist on macOS 15+; on 15+ a missing one is a failure.
 static void check_cap(id caps, const char *selName, BOOL expected) {
     char label[160];
     snprintf(label, sizeof(label), "local.%s", selName);
-    if (![caps respondsToSelector:sel_registerName(selName)]) {
+    if (is_macos14() && ![caps respondsToSelector:sel_registerName(selName)]) {
         printf("SKIP: %s not present on this OS\n", label);
         return;
     }
@@ -240,8 +244,12 @@ int main(int argc, const char *argv[]) {
         Class pinfoCls = objc_getClass("HMFProductInfo");
         id curPinfo = call_id(pinfoCls, "productInfo");
         check_long("HMFProductInfo.productPlatform (must stay macOS=1)", call_long(curPinfo, "productPlatform"), 1);
-        // Stock class differs by Mac and OS (8 or 9 seen); it only must not be AppleTV (4).
-        check_bool("HMFProductInfo.productClass not spoofed to AppleTV", call_long(curPinfo, "productClass") != 4, YES);
+        if (is_macos14()) {
+            // macOS 14 reports 9 on some Macs; it only must not be AppleTV (4).
+            check_bool("HMFProductInfo.productClass not spoofed to AppleTV", call_long(curPinfo, "productClass") != 4, YES);
+        } else {
+            check_long("HMFProductInfo.productClass (must stay Mac=8)", call_long(curPinfo, "productClass"), 8);
+        }
 
         // Edge case 5b: Remote device isolation (Mac=NO, iPhone=NO, real AppleTV=YES)
         id ver = call_id(curPinfo, "softwareVersion");
