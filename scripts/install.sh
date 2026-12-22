@@ -31,6 +31,12 @@ SUPPORT_DIR="/Library/Application Support/homeroost"
 OVERRIDE_PLIST="${SUPPORT_DIR}/com.apple.homed.plist"
 STOCK_PLIST="/System/Library/LaunchAgents/com.apple.homed.plist"
 UID_NUM="$(id -u)"
+# The app runs this script as root; target the logged-in user's session instead.
+if [[ "$UID_NUM" -eq 0 ]]; then
+  UID_NUM="$(stat -f %u /dev/console)"
+  [[ "$UID_NUM" -ne 0 ]] || { echo "ERROR: no user is logged in" >&2; exit 1; }
+  HOME="$(dscl . -read "/Users/$(id -un "$UID_NUM")" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
+fi
 
 echo "[homeroost] Installing dylib to ${INSTALL_PATH}..."
 sudo mkdir -p "${INSTALL_DIR}" "${SUPPORT_DIR}"
@@ -90,6 +96,7 @@ SH
 </dict>
 </plist>
 EOF
+  [[ "$(id -u)" -ne 0 ]] || chown "${UID_NUM}" "${LOADER_PLIST}"
   launchctl bootout "gui/${UID_NUM}" "${LOADER_PLIST}" 2>/dev/null || true
   launchctl bootstrap "gui/${UID_NUM}" "${LOADER_PLIST}"
   echo "[homeroost] Persistence LaunchAgent installed at ${LOADER_PLIST}"

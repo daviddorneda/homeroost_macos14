@@ -25,6 +25,12 @@ OVERRIDE_PLIST="${SUPPORT_DIR}/com.apple.homed.plist"
 STOCK_PLIST="/System/Library/LaunchAgents/com.apple.homed.plist"
 LOADER_PLIST="${HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
 UID_NUM="$(id -u)"
+# The app runs this script as root; target the logged-in user's session instead.
+if [[ "$UID_NUM" -eq 0 ]]; then
+  UID_NUM="$(stat -f %u /dev/console)"
+  [[ "$UID_NUM" -ne 0 ]] || { echo "ERROR: no user is logged in" >&2; exit 1; }
+  HOME="$(dscl . -read "/Users/$(id -un "$UID_NUM")" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
+fi
 
 if [[ "$CLEAN_PERSISTED" -eq 1 && -f "${INSTALL_PATH}" && -f "${OVERRIDE_PLIST}" ]]; then
   echo "[homeroost] Cleaning persisted MKFResident / MKFAppleMediaAccessory records across homes..."
