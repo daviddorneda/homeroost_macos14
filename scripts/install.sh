@@ -3,17 +3,19 @@ set -euo pipefail
 
 # Install libhomeroost.dylib into the sandbox-allowed /Library/Apple/usr/lib path
 # and swap gui/$UID/com.apple.homed to load it via DYLD_INSERT_LIBRARIES.
-# Usage: ./install.sh [--persist] [--all-homes=<UUID,UUID|ALL>] [/path/to/libhomeroost.dylib]
-#   --all-homes  also join these homes that already have an Apple TV or HomePod.
+# Usage: ./install.sh [--persist] [--all-homes=<UUID,UUID|ALL> --accept-risk] [/path/to/libhomeroost.dylib]
+#   --all-homes  also join these homes that already have an Apple TV or HomePod (experimental).
 
 PERSIST=0
 ALL_HOMES=""
+ACCEPT_RISK=0
 DYLIB_SRC=""
 
 for arg in "$@"; do
   case "$arg" in
     --persist) PERSIST=1 ;;
     --all-homes=*) ALL_HOMES="${arg#--all-homes=}" ;;
+    --accept-risk) ACCEPT_RISK=1 ;;
     --*) echo "ERROR: unknown option $arg" >&2; exit 1 ;;
     *) DYLIB_SRC="$arg" ;;
   esac
@@ -23,6 +25,18 @@ UUID_RE='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]
 if [[ -n "$ALL_HOMES" && ! "$ALL_HOMES" =~ ^(ALL|${UUID_RE}(,${UUID_RE})*)$ ]]; then
   echo "ERROR: --all-homes takes ALL or home UUIDs separated by commas" >&2
   exit 1
+fi
+if [[ -n "$ALL_HOMES" ]]; then
+  cat >&2 << 'TXT'
+WARNING (experimental, untested): --all-homes makes this Mac one more hub in homes that
+already have an Apple TV or HomePod, and Apple Home may make it the main one. If this Mac
+sleeps, restarts or loses HomeRoost, remote access and automations there can stop until
+another hub takes over. Everyone in those homes is affected. Please report what happens.
+TXT
+  if [[ "$ACCEPT_RISK" -ne 1 ]]; then
+    echo "ERROR: add --accept-risk to continue." >&2
+    exit 1
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

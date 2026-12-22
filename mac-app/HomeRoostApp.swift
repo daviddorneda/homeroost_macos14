@@ -477,6 +477,7 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var cleanPersistedOnUninstall: Bool = false
     @Published var joinHomeIDs: Set<String> = []
     @Published var acceptJoinRisk: Bool = false
+    @Published var showExperimental: Bool = false
     private var joinHomesEdited = false
     private var previewHomes: [HubHome] = []
     @Published var showInstallConfirm: Bool = false
@@ -609,10 +610,14 @@ final class HomeRoostViewModel: ObservableObject {
             let res = runShell("/bin/bash \(shellQuote(statusScript.path))")
             output = res.text
             next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
-            next.hubHomes = previewHomes.isEmpty ? HubHome.parse(res.text) : previewHomes
-            if !joinHomesEdited {
-                joinHomeIDs = Set(next.hubHomes.filter(\.joined).map(\.id))
-            }
+            // Names come from a separate call so they never land in the copyable output.
+            next.hubHomes = previewHomes.isEmpty
+                ? HubHome.parse(runShell("/bin/bash \(shellQuote(statusScript.path)) --homes").text)
+                : previewHomes
+            let listed = Set(next.hubHomes.map(\.id))
+            joinHomeIDs = joinHomesEdited
+                ? joinHomeIDs.intersection(listed)
+                : Set(next.hubHomes.filter(\.joined).map(\.id))
         } else {
             output = "Bundled scripts/status.sh not found."
         }
@@ -688,6 +693,7 @@ final class HomeRoostViewModel: ObservableObject {
         joinHomesEdited = true
         joinHomeIDs = [previewHomes[1].id]
         info.hubHomes = previewHomes
+        showExperimental = ProcessInfo.processInfo.environment["HOMEROOST_PREVIEW_EXPERIMENTAL_OPEN"] == "1"
     }
 
     func joinBinding(_ home: HubHome) -> Binding<Bool> {
@@ -713,7 +719,7 @@ final class HomeRoostViewModel: ObservableObject {
             args.append("--persist")
         }
         if !joinHomeIDs.isEmpty {
-            args.append("--all-homes=" + joinHomeIDs.sorted().joined(separator: ","))
+            args += ["--all-homes=" + joinHomeIDs.sorted().joined(separator: ","), "--accept-risk"]
         }
         args.append(dylibURL.path)
         runAction(title: "Install HomeRoost", admin: true, scriptName: "install.sh", extraArgs: args)
@@ -1443,17 +1449,42 @@ struct ContentView: View {
                     }
                     .disabled(installDisabled)
 
-                    if !vm.info.hubHomes.isEmpty {
-                        Text("Also join homes with an Apple TV or HomePod (experimental, untested)")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.warn)
-                        ForEach(vm.info.hubHomes) { home in
-                            Toggle(isOn: vm.joinBinding(home)) {
-                                Text(home.name)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.ink)
+                    Button {
+                        vm.showExperimental.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            TablerIcon(name: "home-cog", size: 13)
+                            Text(vm.joinHomeIDs.isEmpty
+                                 ? "Experimental settings"
+                                 : "Experimental settings · \(vm.joinHomeIDs.count) home\(vm.joinHomeIDs.count == 1 ? "" : "s") joined")
+                                .font(.system(size: 12, weight: .semibold))
+                            Spacer()
+                            Text(vm.showExperimental ? "Hide" : "Show")
+                                .font(.system(size: 11.5))
+                        }
+                        .foregroundStyle(vm.joinHomeIDs.isEmpty ? HRTheme.mute : HRTheme.warn)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if vm.showExperimental {
+                        if vm.info.hubHomes.isEmpty {
+                            Text("Homes with an Apple TV or HomePod show up here after the first install. Install, then tap Refresh.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(HRTheme.mute)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("Also join homes with an Apple TV or HomePod (experimental, untested)")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.warn)
+                            ForEach(vm.info.hubHomes) { home in
+                                Toggle(isOn: vm.joinBinding(home)) {
+                                    Text(home.name)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(installDisabled ? HRTheme.disabledFg : HRTheme.ink)
+                                }
+                                .disabled(installDisabled)
                             }
-                            .disabled(installDisabled)
                         }
                     }
 
@@ -1594,6 +1625,7 @@ struct ContentView: View {
         .id(vm.highContrast)
         .sheet(isPresented: $vm.showInstallConfirm) {
             InstallConfirmSheet(vm: vm)
+                .onAppear { vm.acceptJoinRisk = false }
         }
         .sheet(isPresented: $vm.showWalkthrough) {
             WalkthroughSheet(vm: vm)

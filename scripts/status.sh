@@ -1,7 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# --homes: only list homes that already have a hub, with names (read by the app, not for pasting).
+HOMES_ONLY=0
+[[ "${1:-}" == "--homes" ]] && HOMES_ONLY=1
+
 UID_NUM="$(id -u)"
+
+hub_homes() {
+  local pid start window
+  pid="$(pgrep -u "${UID_NUM}" -x homed || true)"
+  [[ -z "$pid" ]] && return 0
+  start="$(LC_ALL=C date -j -f "%a %b %d %T %Y" "$(LC_ALL=C ps -o lstart= -p "${pid}")" "+%Y-%m-%d %H:%M:%S" 2>/dev/null || true)"
+  window=(--last 1h)
+  [[ -n "$start" ]] && window=(--start "$start")
+  /usr/bin/log show --predicate 'subsystem == "dev.anhpham.homeroost" AND eventMessage CONTAINS "home-with-hub"' \
+    "${window[@]}" --style compact 2>/dev/null | grep -o '\[homeroost\] home-with-hub.*' | sort -u || true
+}
+
+if [[ "$HOMES_ONLY" -eq 1 ]]; then
+  hub_homes
+  exit 0
+fi
+
 echo "=== homed process ==="
 PID="$(pgrep -u "${UID_NUM}" -x homed || true)"
 if [[ -z "$PID" ]]; then
@@ -22,16 +43,8 @@ if [[ -n "$PID" ]]; then
 fi
 
 echo ""
-echo "=== homes that already have a hub (since homed started) ==="
-if [[ -n "$PID" ]]; then
-  # Logged once per home by the library; joined=1 means this Mac also joined it.
-  START="$(LC_ALL=C date -j -f "%a %b %d %T %Y" "$(LC_ALL=C ps -o lstart= -p "${PID}")" "+%Y-%m-%d %H:%M:%S" 2>/dev/null || true)"
-  WINDOW=(--last 1h)
-  [[ -n "$START" ]] && WINDOW=(--start "$START")
-  /usr/bin/log show --predicate 'subsystem == "dev.anhpham.homeroost" AND eventMessage CONTAINS "home-with-hub"' \
-    "${WINDOW[@]}" --style compact 2>/dev/null \
-    | grep -o '\[homeroost\] home-with-hub.*' | sort -u || true
-fi
+echo "=== homes that already have a hub (since homed started, names hidden) ==="
+hub_homes | sed -E 's/ name=.*$//'
 
 echo ""
 echo "=== recent crash reports (homed) ==="
