@@ -605,7 +605,9 @@ final class HomeRoostViewModel: ObservableObject {
         isBusy = true
         output = "[\(title)] Running...\n"
 
-        var parts = ["/bin/bash", shellQuote(scriptURL.path)]
+        // Admin runs are root; tell the scripts whose homed to change.
+        var parts = admin ? ["HOMEROOST_TARGET_UID=\(getuid())"] : []
+        parts += ["/bin/bash", shellQuote(scriptURL.path)]
         for a in extraArgs {
             parts.append(shellQuote(a))
         }
@@ -639,8 +641,9 @@ final class HomeRoostViewModel: ObservableObject {
                 }
             }.value
             self.isBusy = false
-            self.output = "[\(actionTitle)] exit=\(res.0)\n\n\(res.1)"
+            let actionOutput = "[\(actionTitle)] exit=\(res.0)\n\n\(res.1)"
             self.refresh()
+            self.output = actionOutput + "\n\n=== status after \(actionTitle) ===\n" + self.output
         }
     }
 
@@ -1461,7 +1464,8 @@ struct ContentView: View {
 
             // Footer
             HStack {
-                Text("Ad-hoc signed universal build (arm64 + x86_64) · Tested on macOS 15.8.x")
+                // The version goes first so a pasted screenshot or report says which build it is.
+                Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · Ad-hoc signed universal build (arm64 + x86_64) · Tested on macOS 15.8.x")
                     .font(.system(size: 11.5))
                     .foregroundStyle(HRTheme.mute)
                 Spacer()
